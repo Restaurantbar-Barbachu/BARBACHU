@@ -126,7 +126,8 @@ export function boundStr(val: string | undefined | null, maxLen: number, fallbac
 }
 
 export function ensureEmailList(emails: string[] | undefined, extraEmail?: string | null): string[] {
-  const set = new Set<string>([BOOTSTRAPPED_ADMIN_EMAIL]);
+  const set = new Set<string>();
+  if (BOOTSTRAPPED_ADMIN_EMAIL) set.add(BOOTSTRAPPED_ADMIN_EMAIL);
   if (extraEmail && extraEmail.trim()) set.add(extraEmail.trim().toLowerCase());
   for (const e of emails || []) {
     if (typeof e === 'string' && e.trim()) {
@@ -490,23 +491,75 @@ export async function bootstrapWorkspace(user: User): Promise<BootstrapWorkspace
 
 async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResult> {
   const email = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
 
-  // 1. Ensure /users/{uid} profile exists atomically and capture registered role
+  // 1. Determine admin & workspace owner status via /pos_config/main and /admins/{uid}
+  const configRef = doc(db, 'pos_config', 'main');
+  let isAdmin = false;
+  let isWorkspaceOwner = false;
+  let configExists = false;
+
+  try {
+    const preConfigSnap = await getDoc(configRef);
+    configExists = preConfigSnap.exists();
+    if (configExists) {
+      const cfgOwnerUid = String(preConfigSnap.data()?.ownerUid || '');
+      if (cfgOwnerUid && cfgOwnerUid === user.uid && user.emailVerified) {
+        isWorkspaceOwner = true;
+        isAdmin = true;
+      }
+    }
+  } catch {
+    // Non-fatal; fallback to /admins/{uid} and config transaction below
+  }
+
+  if (!isAdmin) {
+    try {
+      const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+      isAdmin = adminSnap.exists();
+    } catch {
+      isAdmin = false;
+    }
+  }
+
+  // Allow workspace owner recovery or virgin workspace initialization for bootstrapped admin
+  if (isWorkspaceOwner || (isBootstrapAdmin && !configExists && !isAdmin)) {
+    const adminPath = `admins/${user.uid}`;
+    try {
+      const adminRef = doc(db, 'admins', user.uid);
+      await runTransaction(db, async (tx) => {
+        const adminSnap = await tx.get(adminRef);
+        if (!adminSnap.exists()) {
+          tx.set(adminRef, {
+            uid: sanitizeFirestoreId(user.uid, 'adm'),
+            email: boundStr(email, 180),
+            grantedAt: serverTimestamp(),
+          });
+        }
+      });
+      isAdmin = true;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, adminPath);
+    }
+  } else if (isBootstrapAdmin) {
+    isAdmin = isAdmin || isWorkspaceOwner;
+  }
+
+  // 2. Ensure /users/{uid} profile exists atomically and capture registered role
   const userPath = `users/${user.uid}`;
-  let registeredUserRole = isBootstrapAdmin ? 'admin' : 'mesero';
+  let registeredUserRole = isAdmin ? 'admin' : 'mesero';
   try {
     const userRef = doc(db, 'users', user.uid);
     registeredUserRole = await runTransaction(db, async (tx) => {
       const userSnap = await tx.get(userRef);
       if (!userSnap.exists()) {
-        const defaultRole = isBootstrapAdmin ? 'admin' : 'mesero';
+        const defaultRole = isAdmin ? 'admin' : 'mesero';
         tx.set(userRef, {
           uid: sanitizeFirestoreId(user.uid, 'usr'),
           email: boundStr(email, 180),
           displayName: boundStr(user.displayName || email.split('@')[0] || 'Operador', 120),
           role: defaultRole,
-          area: isBootstrapAdmin ? 'Gerencia General' : 'Operación POS',
+          area: isAdmin ? 'Gerencia General' : 'Operación POS',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -521,33 +574,15 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
     handleFirestoreError(error, OperationType.WRITE, userPath);
   }
 
-  // 2. Ensure /admins/{uid} marker exists for bootstrapped admin
-  if (isBootstrapAdmin) {
-    const adminPath = `admins/${user.uid}`;
+  if ((isWorkspaceOwner || isAdmin) && registeredUserRole !== 'admin') {
     try {
-      const adminRef = doc(db, 'admins', user.uid);
-      await runTransaction(db, async (tx) => {
-        const adminSnap = await tx.get(adminRef);
-        if (!adminSnap.exists()) {
-          tx.set(adminRef, {
-            uid: sanitizeFirestoreId(user.uid, 'adm'),
-            email: boundStr(email, 180),
-            grantedAt: serverTimestamp(),
-          });
-        }
+      await updateDoc(doc(db, 'users', user.uid), {
+        role: 'admin',
+        updatedAt: serverTimestamp(),
       });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, adminPath);
-    }
-  }
-
-  let isAdmin = isBootstrapAdmin;
-  if (!isAdmin) {
-    try {
-      const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-      isAdmin = adminSnap.exists();
+      registeredUserRole = 'admin';
     } catch {
-      isAdmin = false;
+      // Non-fatal; /admins/{uid} or isWorkspaceOwner() grants admin access in rules
     }
   }
 
@@ -557,7 +592,6 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
   let seeded = false;
 
   try {
-    const configRef = doc(db, 'pos_config', 'main');
     const emails = ensureEmailList([email]);
 
     const configResult = await runTransaction(db, async (tx) => {
@@ -652,7 +686,7 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
               pinHash: initialPinHash,
               mustChangePin: true,
               area: boundStr(adminTemplate.area, 80, 'Gerencia General'),
-              email: email || BOOTSTRAPPED_ADMIN_EMAIL,
+              email: email || BOOTSTRAPPED_ADMIN_EMAIL || undefined,
               ownerUid: sanitizeFirestoreId(user.uid, 'adm'),
               authorizedEmails: ensureEmailList(configResult.authorizedEmails, email),
             });
@@ -686,9 +720,10 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
         };
       }
 
-      const posAccess = isBootstrapAdmin
-        ? { allowed: true, role: 'admin' }
-        : verifyRoleHasPosAccess(effectivePermissions, registeredUserRole);
+      const posAccess =
+        isAdmin || isBootstrapAdmin
+          ? { allowed: true, role: 'admin' }
+          : verifyRoleHasPosAccess(effectivePermissions, registeredUserRole);
 
       return {
         isAdmin,
@@ -767,7 +802,9 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
         ownerUid: sanitizeFirestoreId(user.uid, 'adm'),
         authorizedEmails: emails,
       };
-      if (u.role === 'admin') staffDoc.email = email || BOOTSTRAPPED_ADMIN_EMAIL;
+      if (u.role === 'admin' && (email || BOOTSTRAPPED_ADMIN_EMAIL)) {
+        staffDoc.email = email || BOOTSTRAPPED_ADMIN_EMAIL;
+      }
       invBatch.set(doc(db, 'staff_users', uId), staffDoc);
     }
 
@@ -855,7 +892,7 @@ export function subscribePosWorkspace(
   callbacks: WorkspaceCallbacks
 ): () => void {
   const email = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
   let disposed = false;
 
   const scopedQuery = (
@@ -934,7 +971,11 @@ export function subscribePosWorkspace(
           nextOrderNumber: Number(d.nextOrderNumber) || 1,
           nextReceiptNumber: Number(d.nextReceiptNumber) || 1,
           permissions: buildRepairedPermissionsMatrix(d.permissions, DEFAULT_PERMISSIONS),
-          authorizedEmails: Array.isArray(d.authorizedEmails) ? d.authorizedEmails : [BOOTSTRAPPED_ADMIN_EMAIL],
+          authorizedEmails: Array.isArray(d.authorizedEmails)
+            ? d.authorizedEmails
+            : BOOTSTRAPPED_ADMIN_EMAIL
+            ? [BOOTSTRAPPED_ADMIN_EMAIL]
+            : [],
           ownerUid: String(d.ownerUid || user.uid),
         });
       },
@@ -1493,7 +1534,7 @@ export async function fsFetchSalesPage(
   options?: { cursor?: QueryDocumentSnapshot<DocumentData> | null; pageSize?: number }
 ): Promise<PaginatedResult<Sale>> {
   const email = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
   const pageSize = normalizePageSize(options?.pageSize, 50);
   const spec = buildPaginatedCollectionQuerySpec('sales', email, isBootstrapAdmin, 'paidAt', 'desc', pageSize);
   try {
@@ -1525,7 +1566,7 @@ export async function fsFetchClosedOrdersPage(
   options?: { cursor?: QueryDocumentSnapshot<DocumentData> | null; pageSize?: number }
 ): Promise<PaginatedResult<Order>> {
   const email = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
   const pageSize = normalizePageSize(options?.pageSize, 50);
   const spec = buildPaginatedCollectionQuerySpec(
     'orders',
@@ -1590,7 +1631,7 @@ export async function fsFetchOrdersByDateRange(
   }
 ): Promise<PaginatedResult<Order>> {
   const email = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
   const pageSize = normalizePageSize(options.pageSize, 80);
   const { startTs, endTs } = buildLocalDayRangeTimestamps(options.dateFrom, options.dateTo);
 
@@ -1628,7 +1669,7 @@ export async function fsFetchSalesByDateRange(
   }
 ): Promise<PaginatedResult<Sale>> {
   const email = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
   const pageSize = normalizePageSize(options.pageSize, 80);
   const { startTs, endTs } = buildLocalDayRangeTimestamps(options.dateFrom, options.dateTo);
 
@@ -1661,7 +1702,7 @@ export async function fsFetchInventoryMovementsPage(
   options?: { cursor?: QueryDocumentSnapshot<DocumentData> | null; pageSize?: number }
 ): Promise<PaginatedResult<InventoryMovement>> {
   const email = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
   const pageSize = normalizePageSize(options?.pageSize, 50);
   const spec = buildPaginatedCollectionQuerySpec('inventory_movements', email, isBootstrapAdmin, 'at', 'desc', pageSize);
   try {
@@ -1693,7 +1734,7 @@ export async function fsFetchAuditLogsPage(
   options?: { cursor?: QueryDocumentSnapshot<DocumentData> | null; pageSize?: number }
 ): Promise<PaginatedResult<AuditLogEntry>> {
   const email = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
   const pageSize = normalizePageSize(options?.pageSize, 50);
   const spec = buildPaginatedCollectionQuerySpec('audit_logs', email, isBootstrapAdmin, 'at', 'desc', pageSize);
   try {
@@ -1743,7 +1784,7 @@ export async function fsFetchInventoryPage(
   options?: { cursor?: QueryDocumentSnapshot<DocumentData> | null; pageSize?: number }
 ): Promise<PaginatedResult<InventoryItem>> {
   const email = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
   const pageSize = normalizePageSize(options?.pageSize, 100);
   const spec = buildPaginatedCollectionQuerySpec('inventory', email, isBootstrapAdmin, 'clave', 'asc', pageSize);
   try {
@@ -1770,6 +1811,203 @@ export async function fsFetchInventoryPage(
     return { items: [], nextCursor: null, hasMore: false };
   }
 }
+
+export function subscribeShiftSalesWindow(
+  user: User,
+  windowStartIso: string,
+  onSales: (sales: Sale[]) => void,
+  onWarning?: (err: Error) => void
+): () => void {
+  const email = (user.email || '').toLowerCase();
+  const isBootstrapAdmin = Boolean(
+    BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL
+  );
+  const startDate = new Date(windowStartIso);
+  const startMs = Number.isNaN(startDate.getTime()) ? 0 : startDate.getTime();
+  const startTs = Timestamp.fromDate(new Date(startMs));
+
+  let disposed = false;
+  let fallbackUnsub: (() => void) | null = null;
+
+  const baseConstraints: QueryConstraint[] = [];
+  if (!isBootstrapAdmin && email) {
+    baseConstraints.push(where('authorizedEmails', 'array-contains', email));
+  }
+
+  const primaryQuery = query(
+    collection(db, 'sales'),
+    ...baseConstraints,
+    where('paidAt', '>=', startTs),
+    orderBy('paidAt', 'desc'),
+    limit(500)
+  );
+
+  const emitSnap = (docs: QueryDocumentSnapshot<DocumentData>[], fromCache: boolean) => {
+    let pendingWriteDocCount = 0;
+    for (const d of docs) {
+      if (d.metadata.hasPendingWrites) pendingWriteDocCount += 1;
+    }
+    updateListenerSyncMeta('sales_shift_window', {
+      pendingWriteDocCount,
+      fromCache,
+    });
+    const list = docs
+      .map(mapSaleDoc)
+      .filter((s) => {
+        const ms = new Date(s.paidAt).getTime();
+        return Number.isFinite(ms) && ms >= startMs;
+      })
+      .sort((a, b) => a.paidAt.localeCompare(b.paidAt) || a.id.localeCompare(b.id));
+    onSales(list);
+  };
+
+  const unsubPrimary = onSnapshot(
+    primaryQuery,
+    { includeMetadataChanges: true },
+    (snap) => {
+      emitSnap(snap.docs, snap.metadata.fromCache);
+    },
+    (err) => {
+      if (isMissingIndexError(err) && !disposed && !fallbackUnsub) {
+        const fallbackQ = query(collection(db, 'sales'), ...baseConstraints, limit(500));
+        fallbackUnsub = onSnapshot(
+          fallbackQ,
+          { includeMetadataChanges: true },
+          (snap) => emitSnap(snap.docs, snap.metadata.fromCache),
+          (fallbackErr) => {
+            const errorObj =
+              fallbackErr instanceof Error ? fallbackErr : new Error(String(fallbackErr));
+            onWarning?.(errorObj);
+          }
+        );
+        return;
+      }
+      const errorObj = err instanceof Error ? err : new Error(String(err));
+      onWarning?.(errorObj);
+    }
+  );
+
+  return () => {
+    disposed = true;
+    unsubPrimary();
+    if (fallbackUnsub) fallbackUnsub();
+  };
+}
+
+export interface SalesHistoryRangeResult {
+  items: Sale[];
+  complete: boolean;
+  pagesFetched: number;
+  fallbackUsed: boolean;
+}
+
+export async function fetchSalesHistorySince(
+  user: User,
+  cutoffIso: string,
+  options?: { pageSize?: number; maxPages?: number }
+): Promise<SalesHistoryRangeResult> {
+  const email = (user.email || '').toLowerCase();
+  const isBootstrapAdmin = Boolean(
+    BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL
+  );
+  const pageSize = normalizePageSize(options?.pageSize, 200);
+  const maxPages = Math.max(1, Math.min(20, options?.maxPages ?? 10));
+
+  const cutoffDate = new Date(cutoffIso);
+  const cutoffMs = Number.isNaN(cutoffDate.getTime()) ? 0 : cutoffDate.getTime();
+  const cutoffTs = Timestamp.fromDate(new Date(cutoffMs));
+
+  const baseConstraints: QueryConstraint[] = [];
+  if (!isBootstrapAdmin && email) {
+    baseConstraints.push(where('authorizedEmails', 'array-contains', email));
+  }
+
+  const collected = new Map<string, Sale>();
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  let pagesFetched = 0;
+  let hasMore = false;
+
+  try {
+    for (let pageIdx = 0; pageIdx < maxPages; pageIdx += 1) {
+      const constraints: QueryConstraint[] = [
+        ...baseConstraints,
+        where('paidAt', '>=', cutoffTs),
+        orderBy('paidAt', 'desc'),
+      ];
+      if (cursor) constraints.push(startAfter(cursor));
+      constraints.push(limit(pageSize));
+
+      const snap = await getDocs(query(collection(db, 'sales'), ...constraints));
+      pagesFetched += 1;
+      for (const d of snap.docs) {
+        const mapped = mapSaleDoc(d);
+        collected.set(mapped.id, mapped);
+      }
+
+      if (snap.docs.length < pageSize) {
+        hasMore = false;
+        break;
+      }
+      cursor = snap.docs[snap.docs.length - 1];
+      hasMore = true;
+    }
+
+    const items = Array.from(collected.values()).sort(
+      (a, b) => a.paidAt.localeCompare(b.paidAt) || a.id.localeCompare(b.id)
+    );
+    return {
+      items,
+      complete: !hasMore,
+      pagesFetched,
+      fallbackUsed: false,
+    };
+  } catch (error) {
+    if (isMissingIndexError(error) && pagesFetched === 0) {
+      const fallbackSnap = await getDocs(
+        query(collection(db, 'sales'), ...baseConstraints, limit(250))
+      );
+      const items = fallbackSnap.docs
+        .map(mapSaleDoc)
+        .filter((s) => {
+          const ms = new Date(s.paidAt).getTime();
+          return Number.isFinite(ms) && ms >= cutoffMs;
+        })
+        .sort((a, b) => a.paidAt.localeCompare(b.paidAt) || a.id.localeCompare(b.id));
+      return {
+        items,
+        complete: fallbackSnap.docs.length < 250,
+        pagesFetched: 1,
+        fallbackUsed: true,
+      };
+    }
+    throw error;
+  }
+}
+
+export async function fsFetchAllInventorySnapshot(
+  user: User,
+  maxPages = 6
+): Promise<{ inventory: Record<number, InventoryItem>; complete: boolean }> {
+  const safeMaxPages = Math.max(1, Math.min(20, maxPages));
+  const map: Record<number, InventoryItem> = {};
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  let hasMore = false;
+
+  for (let i = 0; i < safeMaxPages; i += 1) {
+    const page = await fsFetchInventoryPage(user, { cursor, pageSize: 200 });
+    for (const item of page.items) {
+      if (Number.isFinite(item.clave)) {
+        map[item.clave] = item;
+      }
+    }
+    cursor = page.nextCursor;
+    hasMore = page.hasMore;
+    if (!hasMore || !cursor) break;
+  }
+
+  return { inventory: map, complete: !hasMore };
+}
+
 
 // -----------------------------------------------------------------------------
 // Atomic Write Helpers (every critical mutation wrapped in runTransaction)
@@ -2430,7 +2668,7 @@ export async function fsOpenNewShift(
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
   const audRef = doc(db, 'audit_logs', audId);
   const email = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
 
   const finishUpload = beginPendingUpload('Abrir nuevo turno de caja');
   try {
@@ -3078,7 +3316,7 @@ export async function fsSyncAuthorizedStaffEmails(
 ): Promise<{ emails: string[]; updatedCollections: number }> {
   assertPosPrimaryWriteAllowed('Sincronizar correos autorizados');
   const callerEmail = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
 
   let cfgEmails: string[] = [];
   try {
@@ -3138,7 +3376,7 @@ export async function fsUpdatePosPermissionsAndEmails(
     // Propagate authorizedEmails to workspace collections so newly authorized operators can list them.
     // Executed outside pos_config/main try/catch so downstream docs never misreport pos_config/main permissions.
     const callerEmail = (user.email || '').toLowerCase();
-    const isBootstrap = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
+    const isBootstrap = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
     const colsToSync = ['orders', 'sales', 'shifts', 'inventory', 'staff_users', 'staff_clock', 'pos_terminals'] as const;
 
     const buildColUpdate = (colName: (typeof colsToSync)[number]): Record<string, unknown> => {
@@ -3573,7 +3811,7 @@ function mapStaffDocToPosUser(id: string, data: DocumentData): PosUser {
 export async function fsFetchStaffUsersSnapshot(user: User, _isAdmin: boolean): Promise<PosUser[]> {
   try {
     const callerEmail = (user.email || '').toLowerCase();
-    const isBootstrap = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
+    const isBootstrap = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
     const staffQ = isBootstrap
       ? query(collection(db, 'staff_users'), limit(WORKSPACE_PAGE_LIMITS.staffUsers))
       : query(
@@ -3696,7 +3934,7 @@ async function fetchFirestoreRolePermissions(
 
 async function fetchFirestoreUserRoleIfNonAdmin(user: User): Promise<{ isAdmin: boolean; role: string | null }> {
   const email = (user.email || '').trim().toLowerCase();
-  if (user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL) {
+  if (BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL) {
     return { isAdmin: true, role: 'admin' };
   }
   try {
@@ -3857,7 +4095,7 @@ export async function fsVerifyEmployeePinFromFirestore(
 
     if (!snap || !snap.exists()) {
       const callerEmail = (user.email || '').toLowerCase();
-      const isBootstrap = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
+      const isBootstrap = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
       try {
         const byIdQ = isBootstrap
           ? query(collection(db, 'staff_users'), where('id', '==', staffId), limit(1))
@@ -4037,7 +4275,7 @@ export async function fsVerifyAnyAdminPinFromFirestore(
 
   try {
     const callerEmail = (user.email || '').toLowerCase();
-    const isBootstrap = Boolean(user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
+    const isBootstrap = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
     let docs;
     try {
       const q = isBootstrap
@@ -4197,7 +4435,7 @@ export function subscribeTerminalSessions(
   onTerminals: (terminals: TerminalSession[]) => void
 ): () => void {
   const email = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
   const colRef = collection(db, 'pos_terminals');
   let disposed = false;
   let fallbackUnsub: (() => void) | null = null;

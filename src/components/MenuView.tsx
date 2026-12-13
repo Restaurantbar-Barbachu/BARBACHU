@@ -37,6 +37,7 @@ import { formatMoney } from '../storage';
 import { PWAInstallButton } from './PwaControls';
 import { SwipeToDeleteRow } from './SwipeToDeleteRow';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { setActiveOrderDraftState } from '../utils/swUpdate';
 import {
   buildSyncedMenuSections,
   buildWhatsAppOrderUrl,
@@ -206,6 +207,13 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
       unsubSections();
     };
   }, []);
+
+  useEffect(() => {
+    setActiveOrderDraftState({ hasActiveCart: cartEntries.length > 0 });
+    return () => {
+      setActiveOrderDraftState({ hasActiveCart: false });
+    };
+  }, [cartEntries.length]);
 
   useEffect(() => {
     return () => {
@@ -962,13 +970,22 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                       <Clock className="w-3.5 h-3.5 text-[#c8a84b]" />
                       <span>Mar–Dom · 1:00 p.m. – 11:30 p.m.</span>
                     </span>
-                    <a
-                      href="tel:+523314456850"
-                      className="inline-flex items-center gap-1 text-[#e8d090] hover:underline tabular-nums"
-                    >
-                      <Phone className="w-3.5 h-3.5" />
-                      <span>+52 33 1445 6850</span>
-                    </a>
+                    {(() => {
+                      const publicPhone = (
+                        (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_PUBLIC_PHONE || ''
+                      ).trim();
+                      if (!publicPhone) return null;
+                      const telHref = `tel:${publicPhone.replace(/[^+\d]/g, '')}`;
+                      return (
+                        <a
+                          href={telHref}
+                          className="inline-flex items-center gap-1 text-[#e8d090] hover:underline tabular-nums"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          <span>{publicPhone}</span>
+                        </a>
+                      );
+                    })()}
                   </div>
                   <p className="text-[11px] text-[rgba(240,230,211,0.72)]">
                     Precios expresados en pesos mexicanos ($ MXN).
@@ -1226,10 +1243,22 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                       Poza Rica #4984, San Pedrito
                     </a>
                     <p className="text-[rgba(240,230,211,0.75)] mt-0.5">
-                      Mar–Dom · 1:00 p.m. – 11:30 p.m. ·{' '}
-                      <a href="tel:+523314456850" className="text-[#e8d090] hover:underline tabular-nums">
-                        +52 33 1445 6850
-                      </a>
+                      Mar–Dom · 1:00 p.m. – 11:30 p.m.
+                      {(() => {
+                        const publicPhone = (
+                          (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_PUBLIC_PHONE || ''
+                        ).trim();
+                        if (!publicPhone) return null;
+                        const telHref = `tel:${publicPhone.replace(/[^+\d]/g, '')}`;
+                        return (
+                          <>
+                            {' · '}
+                            <a href={telHref} className="text-[#e8d090] hover:underline tabular-nums">
+                              {publicPhone}
+                            </a>
+                          </>
+                        );
+                      })()}
                     </p>
                   </div>
 

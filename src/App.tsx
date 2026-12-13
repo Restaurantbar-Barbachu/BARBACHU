@@ -1,6 +1,6 @@
 import React, { useState, useEffect, Component, ErrorInfo, ReactNode, Suspense } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { OfflineIndicator } from './components/PwaControls';
+import { OfflineIndicator, SwUpdateBanner } from './components/PwaControls';
 import { MenuView } from './components/MenuView';
 import {
   getFirestoreConnectionConfig,
@@ -347,6 +347,7 @@ export const App: React.FC = () => {
       <ErrorBoundary>
         <div className="w-full min-h-dvh flex flex-col">
           <OfflineIndicator />
+          <SwUpdateBanner />
           <div className="flex-1">
             <Suspense fallback={
               <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex items-center justify-center">

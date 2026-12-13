@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { AlertTriangle, ArrowRight, Package, ShieldAlert, TrendingUp } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Loader2, Package, ShieldAlert, TrendingUp } from 'lucide-react';
 import type { FullPosState } from '../types';
 import { formatMoney } from '../storage';
 import {
@@ -21,11 +21,15 @@ import {
   buildStockThresholdMonitor,
   type InventoryHealthStatus,
 } from '../utils/dashboardMetrics';
+import type { SalesHistoryCoverageState } from '../utils/salesWindow';
 
 interface PosDashboardPanelProps {
   state: FullPosState;
   canViewInventory: boolean;
+  canViewFinancials?: boolean;
   canViewPos: boolean;
+  historyStatus?: SalesHistoryCoverageState;
+  onEnsureRangeDays?: (days: number) => void;
   onOpenInventory: () => void;
   onOpenPos: () => void;
 }
@@ -117,11 +121,23 @@ const InventoryTooltip = ({
 export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
   state,
   canViewInventory,
+  canViewFinancials = true,
   canViewPos,
+  historyStatus,
+  onEnsureRangeDays,
   onOpenInventory,
   onOpenPos,
 }) => {
   const [salesMode, setSalesMode] = useState<'daily' | 'hourly'>('daily');
+
+  useEffect(() => {
+    if (canViewFinancials) {
+      onEnsureRangeDays?.(7);
+    }
+  }, [canViewFinancials, onEnsureRangeDays]);
+
+  const isLoadingHistory = Boolean(historyStatus?.loading && historyStatus.loadedDays < 7);
+  const hasPartialNotice = Boolean(!isLoadingHistory && historyStatus && (historyStatus.error || !historyStatus.complete));
 
   const dailyTrend = useMemo(() => buildSalesTrend(state.sales, 7), [state.sales]);
   const hourlyTrend = useMemo(() => buildHourlySalesTrend(state.sales), [state.sales]);
@@ -141,13 +157,20 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
     [salesMode, dailyTrend, hourlyTrend]
   );
 
+  if (!canViewFinancials && !canViewInventory) {
+    return null;
+  }
+
+  const colSpanClass = canViewFinancials && canViewInventory ? 'xl:col-span-6' : 'xl:col-span-12';
+
   return (
     <section
       aria-label="Panel de control de ventas e inventario"
       className="grid grid-cols-1 xl:grid-cols-12 gap-6"
     >
       {/* Left: Sales Trends Chart */}
-      <div className="xl:col-span-6 p-5 sm:p-6 ios-glass-card flex flex-col justify-between gap-4">
+      {canViewFinancials && (
+      <div className={`${colSpanClass} p-5 sm:p-6 ios-glass-card flex flex-col justify-between gap-4`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-2xl bg-[#c8a84b]/15 border border-[#c8a84b]/30 flex items-center justify-center text-[#e8d090] shrink-0">
@@ -195,10 +218,23 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
           </div>
         </div>
 
+        {(isLoadingHistory || hasPartialNotice) && (
+          <div className="px-3 py-2 rounded-xl bg-[#0a0a0b]/60 border border-[#c8a84b]/25 text-xs text-[#e8d090] flex items-center gap-2">
+            {isLoadingHistory && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[#c8a84b]" />}
+            <span>
+              {isLoadingHistory
+                ? 'Cargando historial de últimos 7 días...'
+                : historyStatus?.error || 'Mostrando historial parcial según límite de consulta.'}
+            </span>
+          </div>
+        )}
+
         <div className="h-64 w-full">
           {!hasAnySales ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-6 rounded-2xl bg-white/[0.02] border border-dashed border-white/10 gap-3">
-              <p className="text-sm font-semibold text-white">Sin ventas registradas en este periodo</p>
+              <p className="text-sm font-semibold text-white">
+                {isLoadingHistory ? 'Consultando ventas de los últimos 7 días...' : 'Sin ventas registradas en este periodo'}
+              </p>
               <p className="text-xs text-[rgba(240,230,211,0.68)] max-w-sm">
                 Las curvas de ingresos aparecerán automáticamente al cerrar tu primera cuenta en Caja.
               </p>
@@ -265,9 +301,11 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Right: Current Inventory Levels Chart */}
-      <div className="xl:col-span-6 p-5 sm:p-6 ios-glass-card flex flex-col justify-between gap-4">
+      {canViewInventory && (
+      <div className={`${colSpanClass} p-5 sm:p-6 ios-glass-card flex flex-col justify-between gap-4`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-2xl bg-[#173c34] border border-[#25d366]/30 flex items-center justify-center text-[#25d366] shrink-0">
@@ -366,8 +404,10 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
           <span className="text-[rgba(240,230,211,0.68)]">Prioridad de resurtido</span>
         </div>
       </div>
+      )}
 
       {/* Full-width Stock Threshold Monitor Card */}
+      {canViewInventory && (
       <div
         role={thresholdMonitor.hasLowStockWarning ? 'alert' : undefined}
         aria-live={thresholdMonitor.hasLowStockWarning ? 'polite' : undefined}
@@ -517,6 +557,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
           </div>
         ) : null}
       </div>
+      )}
     </section>
   );
 };

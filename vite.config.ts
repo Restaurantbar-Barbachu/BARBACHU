@@ -113,7 +113,7 @@ export default defineConfig({
     react(),
     whatsappProxyPlugin(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       injectRegister: false,
       manifest: false,
       includeAssets: [
@@ -130,10 +130,12 @@ export default defineConfig({
       workbox: {
         importScripts: ['/sw-push.js'],
         cleanupOutdatedCaches: true,
-        skipWaiting: true,
+        skipWaiting: false,
         clientsClaim: true,
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,json}'],
+        navigateFallback: '/index.html',
+        ignoreURLParametersMatching: [/^view$/, /^targetView$/, /^orderId$/, /^station$/],
         navigateFallbackDenylist: [
           /^\/api\//,
           /^\/node_modules\//,
@@ -146,7 +148,7 @@ export default defineConfig({
         runtimeCaching: [
           {
             urlPattern:
-              /^https:\/\/firestore\.googleapis\.com\/v\d+\/projects\/[^/]+\/databases\/[^/]+\/documents\/(?:products|pos_config)(?:\/.*)?$/i,
+              /^https:\/\/firestore\.googleapis\.com\/v\d+\/projects\/[^/]+\/databases\/[^/]+\/documents\/(?:products|menu_sections|pos_config)(?:\/.*)?$/i,
             method: 'GET',
             handler: 'StaleWhileRevalidate',
             options: {
@@ -223,7 +225,7 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 3000,
     watch: {
-      ignored: ['**/android/**', '**/dist/**', '**/dev-dist/**'],
+      ignored: ['**/dist/**', '**/dev-dist/**', '**/android/**'],
     },
   },
 });

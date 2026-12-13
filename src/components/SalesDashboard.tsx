@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowRight, BarChart3, TrendingUp, UtensilsCrossed } from 'lucide-react';
+import { ArrowRight, BarChart3, Loader2, TrendingUp, UtensilsCrossed } from 'lucide-react';
 import type { FullPosState } from '../types';
 import { formatMoney } from '../storage';
 import {
@@ -19,10 +19,13 @@ import {
   buildSalesPerformanceMetrics,
   buildSalesTrend,
 } from '../utils/dashboardMetrics';
+import type { SalesHistoryCoverageState } from '../utils/salesWindow';
 
 interface SalesDashboardProps {
   state: FullPosState;
   isLiveCloud?: boolean;
+  historyStatus?: SalesHistoryCoverageState;
+  onEnsureRangeDays?: (days: number) => void;
   onOpenReports?: () => void;
   onOpenPos?: () => void;
 }
@@ -86,12 +89,27 @@ const ProductPerformanceTooltip = ({
 export const SalesDashboard: React.FC<SalesDashboardProps> = ({
   state,
   isLiveCloud = true,
+  historyStatus,
+  onEnsureRangeDays,
   onOpenReports,
   onOpenPos,
 }) => {
   const [rangeDays, setRangeDays] = useState<7 | 14 | 30>(7);
   const [chartStyle, setChartStyle] = useState<'area' | 'bar'>('area');
   const [productMetric, setProductMetric] = useState<'revenue' | 'units'>('revenue');
+
+  useEffect(() => {
+    onEnsureRangeDays?.(rangeDays);
+  }, [onEnsureRangeDays, rangeDays]);
+
+  const isLoadingRange = Boolean(
+    historyStatus?.loading && (historyStatus.loadedDays < rangeDays || historyStatus.requestedDays >= rangeDays)
+  );
+  const isPartialCoverage = Boolean(
+    !isLoadingRange &&
+      historyStatus &&
+      (historyStatus.error || (historyStatus.loadedDays >= rangeDays && !historyStatus.complete))
+  );
 
   const summary = useMemo(
     () => buildDailySalesSummary(state.sales, state.products),
@@ -179,6 +197,33 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
           )}
         </div>
       </div>
+
+      {(isLoadingRange || isPartialCoverage) && (
+        <div
+          role="status"
+          className="px-4 py-2.5 rounded-2xl bg-[#0a0a0b]/60 border border-[#c8a84b]/30 text-xs text-[#e8d090] flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {isLoadingRange && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[#c8a84b]" />}
+            <span>
+              {isLoadingRange
+                ? `Cargando historial real de los últimos ${rangeDays} días desde Firestore...`
+                : historyStatus?.error
+                ? `Aviso de cobertura (${rangeDays} días): ${historyStatus.error}`
+                : `Historial parcial (${rangeDays} días): se alcanzó el límite máximo de consulta por sesión.`}
+            </span>
+          </div>
+          {!isLoadingRange && onEnsureRangeDays && (
+            <button
+              type="button"
+              onClick={() => onEnsureRangeDays(rangeDays)}
+              className="px-2.5 py-1 rounded-lg bg-[#c8a84b]/20 hover:bg-[#c8a84b]/30 text-[#e8d090] font-semibold whitespace-nowrap shrink-0"
+            >
+              Reintentar
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Real-time KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">

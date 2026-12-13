@@ -8,8 +8,6 @@ import type {
 } from '../types';
 import { getDefaultModifierGroupsForMenuItem } from './productModifiers';
 
-export const WHATSAPP_ORDER_NUMBER = '523314456850';
-
 export const MENU_BASE_CHIPS: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'espec', label: 'Especialidades' },
   { id: 'sec-platillos', label: 'Platillos' },
@@ -131,7 +129,7 @@ export function buildWhatsAppOrderUrl(item?: Pick<MenuItemData, 'name' | 'price'
   const msg = item
     ? `Hola, quiero pedir: ${item.name} (${item.price} MXN)`
     : 'Hola, quiero hacer un pedido';
-  return `https://wa.me/${WHATSAPP_ORDER_NUMBER}?text=${encodeURIComponent(msg)}`;
+  return `/api/pedir?t=${encodeURIComponent(msg)}`;
 }
 
 function mapSoftProductToLiveMenuItem(p: SoftProduct, sectionLabel?: string): MenuItemData {

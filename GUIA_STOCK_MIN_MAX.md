@@ -49,7 +49,7 @@ $$\text{Cantidad Sugerida a Comprar} = \text{Stock Máximo} - \text{Existencia A
 
 ## 4. Plantilla CSV Incluida
 
-También tienes disponible la plantilla descargable desde el botón **"Guía Mín / Máx"** dentro de **Control de Inventario** (la app genera el CSV en código; ya no hay un archivo de plantilla en `public/`) con las columnas estándar:
+También tienes disponible la plantilla descargable en **`public/plantilla-stock-min-max.csv`** (y desde el botón **"Guía Mín / Máx"** dentro de **Control de Inventario**) con las columnas estándar:
 
 ```csv
 Categoria,Ejemplo_Insumo,Unidad,Consumo_Diario_Est,Stock_Minimo_Sugerido,Stock_Maximo_Sugerido,Dias_Entrega_Proveedor,Regla_Operativa

@@ -48,7 +48,7 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
     name: 'Unverified Email Admin Spoof',
     collectionPath: '/products/729',
     operation: 'update',
-    auth: { uid: 'spoof-uid', email: 'maurocazqiez013@gmail.com', email_verified: false },
+    auth: { uid: 'spoof-uid', email: 'admin@barbachu.example', email_verified: false },
     payload: {
       key: '729',
       name: 'ALAS CONVINADAS',
@@ -60,7 +60,7 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
       ownerUid: 'spoof-uid',
     },
     expectedResult: 'PERMISSION_DENIED',
-    enforcedByGate: 'isAdminEmail() requires request.auth.token.email_verified == true',
+    enforcedByGate: 'isAdmin() -> isVerified() requires request.auth.token.email_verified == true',
   },
   {
     id: 3,
@@ -75,14 +75,14 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
       role: 'admin',
     },
     expectedResult: 'PERMISSION_DENIED',
-    enforcedByGate: "(isAdminEmail() || incoming().role != 'admin')",
+    enforcedByGate: "(isAdmin() || incoming().role != 'admin')",
   },
   {
     id: 4,
     name: 'Ghost Field / Shadow Update on /products',
     collectionPath: '/products/701',
     operation: 'create',
-    auth: { uid: 'admin_uid', email: 'maurocazqiez013@gmail.com', email_verified: true },
+    auth: { uid: 'admin_uid', email: 'admin@barbachu.example', email_verified: true },
     payload: {
       key: '701',
       name: 'BBQ',
@@ -161,7 +161,7 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
     name: 'Audit Log Tampering or Deletion',
     collectionPath: '/audit_logs/aud_1',
     operation: 'delete',
-    auth: { uid: 'admin_uid', email: 'maurocazqiez013@gmail.com', email_verified: true },
+    auth: { uid: 'admin_uid', email: 'admin@barbachu.example', email_verified: true },
     expectedResult: 'PERMISSION_DENIED',
     enforcedByGate: 'allow update, delete: if false;',
   },
@@ -184,9 +184,9 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
     collectionPath: '/orders',
     operation: 'list',
     auth: { uid: 'outsider_uid', email: 'outsider@gmail.com', email_verified: true },
-    existingDoc: { ownerUid: 'admin_uid', authorizedEmails: ['maurocazqiez013@gmail.com'] },
+    existingDoc: { ownerUid: 'admin_uid', authorizedEmails: ['admin@barbachu.example'] },
     expectedResult: 'PERMISSION_DENIED',
-    enforcedByGate: 'canListWorkspaceDoc() checks ownerUid or authorizedEmails on resource.data',
+    enforcedByGate: 'canListWorkspaceDoc() && hasPosAccess() checks ownerUid/authorizedEmails and server-side acceso-pos',
   },
 ];
 
@@ -223,5 +223,40 @@ assert.ok(rulesText.includes('match /menu_order_status/{orderId}'), 'Rules must 
 assert.ok(
   rulesText.slice(rulesText.indexOf('match /menu_order_status/{orderId}')).includes('allow list: if false;'),
   'Public order status collection must forbid list queries to prevent scraping'
+);
+assert.ok(
+  !rulesText.includes('isAdminEmail('),
+  'Rules must not hardcode personal admin emails; admin identity must come from /admins/{uid}'
+);
+assert.ok(
+  rulesText.includes("roleHasPermission(callerRole(), 'acceso-pos')"),
+  'Rules must validate acceso-pos server-side against /users/{uid}.role and /pos_config/main.permissions'
+);
+assert.ok(
+  rulesText.includes("hasPosPerm('canTakeOrders')") &&
+    rulesText.includes("hasPosPerm('canCollectPayment')") &&
+    rulesText.includes("hasPosPerm('canAccessKds')"),
+  'Rules must enforce role-scoped POS permissions server-side'
+);
+assert.ok(
+  rulesText.slice(rulesText.indexOf('match /products/{productId}'), rulesText.indexOf('match /orders/{orderId}')).includes('isAdmin()'),
+  'Only admins may write or update /products/{productId}'
+);
+assert.ok(
+  rulesText.slice(rulesText.indexOf('match /menu_sections/{sectionId}'), rulesText.indexOf('match /menu_order_status/{orderId}')).includes('isAdmin()'),
+  'Only admins may write or update /menu_sections/{sectionId}'
+);
+assert.ok(
+  rulesText.includes('function isWorkspaceOwner()') &&
+    rulesText.includes('get(posConfigMainPath()).data.ownerUid == request.auth.uid'),
+  'Rules must support admin recovery via verified /pos_config/main.ownerUid'
+);
+assert.ok(
+  rulesText.slice(rulesText.indexOf('function isAdmin()'), rulesText.indexOf('function callerProfilePath()')).includes('isWorkspaceOwner()'),
+  'isAdmin() must include isWorkspaceOwner() so workspace owner is never locked out'
+);
+assert.ok(
+  rulesText.slice(rulesText.indexOf('match /admins/{adminUid}'), rulesText.indexOf('match /pos_config/{configId}')).includes('!exists(posConfigMainPath())'),
+  '/admins/{adminUid} create must allow virgin workspace initialization only when pos_config/main does not yet exist'
 );
 

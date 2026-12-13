@@ -145,17 +145,10 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
 
     const initialFetchRangeRef = useRef({ from: dateFrom, to: dateTo });
     initialFetchRangeRef.current = { from: dateFrom, to: dateTo };
-    const fetchedUidRef = useRef<string | null>(null);
 
-    // Load closed orders from Firestore when mounting or changing Firebase user
+    // Always refresh closed orders & sales from Firestore on view entry or Firebase user change
     useEffect(() => {
-      const uid = firebaseUser?.uid;
-      if (!uid) {
-        fetchedUidRef.current = null;
-        return;
-      }
-      if (fetchedUidRef.current === uid) return;
-      fetchedUidRef.current = uid;
+      if (!firebaseUser?.uid) return;
       void fetchHistoryBatch({
         reset: true,
         from: initialFetchRangeRef.current.from,

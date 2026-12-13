@@ -65,7 +65,7 @@ export function describeRoleCapabilities(
   }
   const caps: string[] = ['Acceso al Sistema POS (acceso-pos)'];
   if (perms.canTakeOrders) caps.push('Comandero y Mesas');
-  if (perms.canAccessKds || role === 'mesero') caps.push('Cocina & Barra (KDS)');
+  if (perms.canAccessKds) caps.push('Cocina & Barra (KDS)');
   if (perms.canCollectPayment) caps.push('Cobros en Caja');
   if (perms.canTakeOrders || perms.canCollectPayment || perms.canViewReports) {
     caps.push('Historial de Pedidos');

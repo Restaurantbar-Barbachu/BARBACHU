@@ -7,9 +7,9 @@ El proyecto incluye una aplicación Android nativa generada con **Capacitor (`co
 - **Android Studio** (con Android SDK 36 y JDK 21)
 
 ## Comandos rápidos
-1. Instalar dependencias:
+1. Instalar dependencias exactas:
    ```bash
-   npm install
+   npm ci
    ```
 2. Compilar el proyecto web y sincronizar los archivos dentro de Android:
    ```bash
@@ -25,5 +25,5 @@ El proyecto incluye una aplicación Android nativa generada con **Capacitor (`co
    ```
    El APK queda en: `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-## Compilación automática en GitHub
-También se incluyó `.github/workflows/android-apk.yml`, que compila el APK automáticamente en GitHub Actions y deja descargable el artefacto **`Barbachu-POS-debug-apk`**.
+## Nota de CI
+Los flujos activos en `.github/workflows/` verifican la web app (`POS Vite CI`, `CodeQL Advanced`, `UI Check`). Si deseas compilación automática del APK en GitHub Actions, puedes agregar un workflow dedicado de Android más adelante sin bloquear los PRs web.
