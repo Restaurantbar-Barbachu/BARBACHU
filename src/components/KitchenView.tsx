@@ -11,7 +11,7 @@ interface KitchenViewProps {
   onChangeKitchenStation: (station: 'todas' | 'cocina' | 'barra') => void;
   onAdvanceItemStatus: (orderId: string, itemTargetId: string, targetStatus: ItemStatus) => void;
   onAdvanceOrderStatus: (orderId: string, currentStatus: OrderStatus) => void;
-  onGoToCash: (orderId: string) => void;
+  onGoToCash?: (orderId: string) => void;
 }
 
 export const KitchenView: React.FC<KitchenViewProps> = React.memo(
@@ -394,7 +394,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                         >
                           <CheckCheck className="w-4 h-4 text-[#25d366]" /> Marcar Todo Entregado en Mesa
                         </button>
-                      ) : (
+                      ) : onGoToCash ? (
                         <button
                           type="button"
                           onClick={() => onGoToCash(order.id)}
@@ -402,7 +402,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                         >
                           <Banknote className="w-4 h-4" /> Lista para Cobrar en Caja
                         </button>
-                      )}
+                      ) : null}
                     </motion.div>
                   ))}
                 </AnimatePresence>

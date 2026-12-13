@@ -1,5 +1,6 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import type { User } from 'firebase/auth';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   AlertTriangle,
@@ -16,9 +17,11 @@ import {
   FolderArchive,
   History,
   ImageOff,
+  Loader2,
   Lock,
   Plus,
   QrCode,
+  RefreshCw,
   Search,
   Settings,
   Shield,
@@ -55,6 +58,7 @@ import {
   fsCleanupDemoData,
   fsDeleteProduct,
   fsDeleteStaffUser,
+  fsFetchAuditLogsPage,
   fsRefreshProductsFromServer,
   fsSaveInventoryMovement,
   fsSaveProduct,
@@ -86,6 +90,7 @@ import {
   normalizeModifierScope,
 } from '../utils/modifiers';
 import { hashPin, isValidFourDigitPin, isWeakDefaultPin, verifyPinSecret } from '../utils/pinSecurity';
+import { mergeRecordsUpsert } from '../utils/salesWindow';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface AdminDashboardProps {
@@ -270,6 +275,65 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [cachePurgeConfirm, setCachePurgeConfirm] = useState<'images' | 'products' | null>(null);
   const [purgingCache, setPurgingCache] = useState<boolean>(false);
   const [auditFilter, setAuditFilter] = useState<string>('');
+  const [auditLoading, setAuditLoading] = useState<boolean>(false);
+  const [auditLoadingMore, setAuditLoadingMore] = useState<boolean>(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [hasMoreAudit, setHasMoreAudit] = useState<boolean>(false);
+  const auditCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+
+  const refreshAuditFromCloud = useCallback(async () => {
+    if (!firebaseUser) return;
+    setAuditLoading(true);
+    setAuditError(null);
+    try {
+      const page = await fsFetchAuditLogsPage(firebaseUser, { pageSize: 100 });
+      auditCursorRef.current = page.nextCursor;
+      setHasMoreAudit(page.hasMore);
+      setState((prev) => ({
+        ...prev,
+        audit: mergeRecordsUpsert(prev.audit || [], page.items, (a) => a.id).sort(
+          (a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)
+        ),
+      }));
+    } catch (err) {
+      setAuditError(
+        err instanceof Error ? err.message : 'No se pudo actualizar la bitácora desde Firestore.'
+      );
+    } finally {
+      setAuditLoading(false);
+    }
+  }, [firebaseUser, setState]);
+
+  const handleLoadMoreAudit = useCallback(async () => {
+    if (!firebaseUser || !auditCursorRef.current || auditLoadingMore) return;
+    setAuditLoadingMore(true);
+    setAuditError(null);
+    try {
+      const page = await fsFetchAuditLogsPage(firebaseUser, {
+        cursor: auditCursorRef.current,
+        pageSize: 100,
+      });
+      auditCursorRef.current = page.nextCursor;
+      setHasMoreAudit(page.hasMore);
+      setState((prev) => ({
+        ...prev,
+        audit: mergeRecordsUpsert(prev.audit || [], page.items, (a) => a.id).sort(
+          (a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)
+        ),
+      }));
+    } catch (err) {
+      setAuditError(
+        err instanceof Error ? err.message : 'No se pudieron cargar registros anteriores.'
+      );
+    } finally {
+      setAuditLoadingMore(false);
+    }
+  }, [firebaseUser, auditLoadingMore, setState]);
+
+  useEffect(() => {
+    if (!firebaseUser || activeTab !== 'alertas') return;
+    void refreshAuditFromCloud();
+  }, [firebaseUser, activeTab, refreshAuditFromCloud]);
 
   // Device / Station configuration
   const [stationConfig, setStationConfig] = useState<DeviceStation>(
@@ -322,16 +386,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const filteredAudit = useMemo(() => {
     const q = auditFilter.trim().toLowerCase();
     const list = (state.audit || []).slice().reverse();
-    if (!q) return list.slice(0, 100);
-    return list
-      .filter(
-        (a) =>
-          a.action.toLowerCase().includes(q) ||
-          a.detail.toLowerCase().includes(q) ||
-          a.user.toLowerCase().includes(q) ||
-          (a.reason || '').toLowerCase().includes(q)
-      )
-      .slice(0, 100);
+    if (!q) return list;
+    return list.filter(
+      (a) =>
+        a.action.toLowerCase().includes(q) ||
+        a.detail.toLowerCase().includes(q) ||
+        a.user.toLowerCase().includes(q) ||
+        (a.reason || '').toLowerCase().includes(q)
+    );
   }, [state.audit, auditFilter]);
 
   const filteredEmployees = useMemo(() => {
@@ -903,7 +965,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (firebaseUser) {
       if (!isFirebaseAdmin) {
         notify(
-          `Empleado "${name}" guardado localmente. Inicia sesión Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) para sincronizar accesos en otros dispositivos.`
+          `Empleado "${name}" guardado localmente. Inicia sesión como Google Admin${BOOTSTRAPPED_ADMIN_EMAIL ? ` (${BOOTSTRAPPED_ADMIN_EMAIL})` : ''} para sincronizar accesos en otros dispositivos.`
         );
         return;
       }
@@ -1037,7 +1099,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (firebaseUser) {
       if (!isFirebaseAdmin) {
         notify(
-          `Datos de "${cleanName}" actualizados localmente. Inicia sesión Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) para replicar accesos en la nube.`
+          `Datos de "${cleanName}" actualizados localmente. Inicia sesión como Google Admin${BOOTSTRAPPED_ADMIN_EMAIL ? ` (${BOOTSTRAPPED_ADMIN_EMAIL})` : ''} para replicar accesos en la nube.`
         );
         return;
       }
@@ -1077,7 +1139,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setConfirmDeleteUser(null);
       return;
     }
-    if (u.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL || u.id === 'usr-admin') {
+    if (
+      (BOOTSTRAPPED_ADMIN_EMAIL && u.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) ||
+      u.id === 'usr-admin'
+    ) {
       notify('El administrador principal no puede ser eliminado.');
       setConfirmDeleteUser(null);
       return;
@@ -1115,6 +1180,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
     if (role === 'admin' && permKey === 'acceso-pos') {
       notify('El rol Administrador siempre debe conservar el permiso acceso-pos.');
+      return;
+    }
+    if (role !== 'admin' && (permKey === 'canEditCatalog' || permKey === 'canManageUsers')) {
+      notify('Editar catálogo, precios y personal es exclusivo del rol Administrador.');
       return;
     }
     const current = state.permissions?.[role]?.[permKey] ?? false;
@@ -1184,7 +1253,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
     if (!isFirebaseAdmin) {
       notify(
-        `Debes iniciar sesión con la cuenta Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) para propagar accesos a todos los dispositivos.`
+        `Debes iniciar sesión con la cuenta Google Admin${BOOTSTRAPPED_ADMIN_EMAIL ? ` (${BOOTSTRAPPED_ADMIN_EMAIL})` : ''} para propagar accesos a todos los dispositivos.`
       );
       return;
     }
@@ -1224,7 +1293,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       notify('Solo un Administrador puede revocar cuentas autorizadas.');
       return;
     }
-    if (emailToRemove === BOOTSTRAPPED_ADMIN_EMAIL) {
+    if (BOOTSTRAPPED_ADMIN_EMAIL && emailToRemove === BOOTSTRAPPED_ADMIN_EMAIL) {
       notify('El administrador principal no puede ser removido.');
       return;
     }
@@ -1988,7 +2057,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredEmployees.map((u) => {
                 const isPrimaryAdmin =
-                  u.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL || u.id === 'usr-admin';
+                  (BOOTSTRAPPED_ADMIN_EMAIL &&
+                    u.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) ||
+                  u.id === 'usr-admin';
                 const isCurrentSession = u.id === state.activeUser.id;
                 return (
                   <div
@@ -2115,7 +2186,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="p-3.5 rounded-2xl bg-[#e5a43b]/15 border border-[#e5a43b]/40 text-xs text-[#eed889] flex items-start gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-[#e5a43b] shrink-0 mt-0.5" />
                 <span>
-                  Este dispositivo usa la sesión Google <strong className="text-white">{firebaseUser.email}</strong> (operador). Para guardar nuevos empleados o autorizar correos en la nube, inicia sesión con la cuenta Google Admin (<strong className="text-white">{BOOTSTRAPPED_ADMIN_EMAIL}</strong>).
+                  Este dispositivo usa la sesión Google <strong className="text-white">{firebaseUser.email}</strong> (operador). Para guardar nuevos empleados o autorizar correos en la nube, inicia sesión con la cuenta Google Admin{BOOTSTRAPPED_ADMIN_EMAIL ? (<> (<strong className="text-white">{BOOTSTRAPPED_ADMIN_EMAIL}</strong>)</>) : null}.
                 </span>
               </div>
             )}
@@ -2142,7 +2213,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/[0.05] border border-white/10 text-xs text-white"
                 >
                   <span className="font-mono">{em}</span>
-                  {em === BOOTSTRAPPED_ADMIN_EMAIL ? (
+                  {BOOTSTRAPPED_ADMIN_EMAIL && em === BOOTSTRAPPED_ADMIN_EMAIL ? (
                     <span className="text-xs font-bold text-[#c8a84b] uppercase">Admin</span>
                   ) : (
                     <button
@@ -2200,19 +2271,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <tr key={row.key} className="hover:bg-white/[0.03]">
                     <td className="py-3.5 pl-2 font-semibold text-white">{row.label}</td>
                     {(['admin', 'caja', 'mesero', 'cocina'] as UserRole[]).map((role) => {
+                      const isAdminOnlyPerm =
+                        row.key === 'canEditCatalog' || row.key === 'canManageUsers';
                       const isAllowed =
-                        state.permissions?.[role]?.[row.key as keyof RolePermissions] ?? false;
+                        role !== 'admin' && isAdminOnlyPerm
+                          ? false
+                          : state.permissions?.[role]?.[row.key as keyof RolePermissions] ?? false;
                       const isAdmin = role === 'admin';
                       return (
                         <td key={role} className="py-3 text-center">
                           <input
                             type="checkbox"
-                            disabled={isAdmin}
+                            disabled={isAdmin || isAdminOnlyPerm}
                             checked={isAllowed}
+                            title={
+                              isAdminOnlyPerm && !isAdmin
+                                ? 'Exclusivo del rol Administrador'
+                                : undefined
+                            }
                             onChange={() =>
                               handleTogglePermission(role, row.key as keyof RolePermissions)
                             }
-                            className="w-5 h-5 rounded accent-[#c8a84b] bg-[#0a0a0b] border-white/20 cursor-pointer disabled:opacity-50"
+                            className="w-5 h-5 rounded accent-[#c8a84b] bg-[#0a0a0b] border-white/20 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                           />
                         </td>
                       );
@@ -2784,17 +2864,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </p>
                 </div>
               </div>
-              <input
-                type="text"
-                aria-label="Filtrar bitácora por usuario, acción o detalle"
-                placeholder="Filtrar por usuario, acción o detalle..."
-                value={auditFilter}
-                onChange={(e) => setAuditFilter(e.target.value)}
-                className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.52)] sm:w-72 focus:outline-none focus:border-[#c8a84b]"
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                {firebaseUser && (
+                  <button
+                    type="button"
+                    onClick={() => void refreshAuditFromCloud()}
+                    disabled={auditLoading}
+                    className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-[#e8d090] flex items-center gap-1.5 transition-colors disabled:opacity-60"
+                  >
+                    {auditLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    <span>{auditLoading ? 'Sincronizando...' : 'Actualizar bitácora'}</span>
+                  </button>
+                )}
+                <input
+                  type="text"
+                  aria-label="Filtrar bitácora por usuario, acción o detalle"
+                  placeholder="Filtrar por usuario, acción o detalle..."
+                  value={auditFilter}
+                  onChange={(e) => setAuditFilter(e.target.value)}
+                  className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.52)] sm:w-72 focus:outline-none focus:border-[#c8a84b]"
+                />
+              </div>
             </div>
 
-            {filteredAudit.length === 0 ? (
+            {auditError && (
+              <div className="px-3.5 py-2.5 rounded-2xl bg-[#e05252]/10 border border-[#e05252]/40 text-xs text-[#f0e6d3] flex flex-wrap items-center justify-between gap-2">
+                <span>Error al actualizar bitácora: {auditError}</span>
+                <button
+                  type="button"
+                  onClick={() => void refreshAuditFromCloud()}
+                  className="px-3 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold"
+                >
+                  Reintentar
+                </button>
+              </div>
+            )}
+
+            {auditLoading && filteredAudit.length === 0 ? (
+              <div className="py-10 text-center text-xs text-[#e8d090] flex items-center justify-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Cargando bitácora desde Firestore...</span>
+              </div>
+            ) : filteredAudit.length === 0 ? (
               <div className="py-10 text-center text-xs text-[rgba(240,230,211,0.68)]">
                 Sin eventos registrados que coincidan con el filtro.
               </div>
@@ -2834,6 +2949,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {hasMoreAudit && firebaseUser && (
+              <div className="pt-2 flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => void handleLoadMoreAudit()}
+                  disabled={auditLoadingMore}
+                  className="min-h-[40px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-[#e8d090] flex items-center gap-2 transition-colors disabled:opacity-60"
+                >
+                  {auditLoadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>
+                    {auditLoadingMore ? 'Cargando registros anteriores...' : 'Cargar más registros'}
+                  </span>
+                </button>
               </div>
             )}
           </div>

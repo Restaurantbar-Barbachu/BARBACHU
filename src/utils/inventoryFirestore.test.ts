@@ -17,7 +17,7 @@ test('needsInventorySchemaRepair detects compliant docs vs legacy schema drift',
       minStock: 3,
       maxStock: 12,
       ownerUid: 'izKWOXrxVQgLGIyUwp5aZ4f7Rjm1',
-      authorizedEmails: ['maurocazqiez013@gmail.com'],
+      authorizedEmails: ['admin@barbachu.example'],
       updatedAt: { seconds: 1 },
     }),
     false
@@ -48,7 +48,7 @@ test('needsInventorySchemaRepair detects compliant docs vs legacy schema drift',
       minStock: 2,
       costoPromedio: 0,
       ownerUid: 'izKWOXrxVQgLGIyUwp5aZ4f7Rjm1',
-      authorizedEmails: ['maurocazqiez013@gmail.com'],
+      authorizedEmails: ['admin@barbachu.example'],
     }),
     true
   );
@@ -79,14 +79,14 @@ test('buildFullInventoryDocPayload strips legacy fields and preserves valid owne
       authorizedEmails: [],
     },
     fallbackOwnerUid: 'izKWOXrxVQgLGIyUwp5aZ4f7Rjm1',
-    authorizedEmails: ['maurocazqiez013@gmail.com'],
+    authorizedEmails: ['admin@barbachu.example'],
     updatedAtValue: 'SERVER_TS',
     overrideStock: 10,
   });
 
   assert.equal('costoPromedio' in payload, false);
   assert.equal(payload.ownerUid, 'origOwner123');
-  assert.deepEqual(payload.authorizedEmails, ['maurocazqiez013@gmail.com']);
+  assert.deepEqual(payload.authorizedEmails, ['admin@barbachu.example']);
   assert.equal(payload.stock, 10);
   assert.equal(payload.minStock, 4);
   assert.equal(payload.maxStock, 16);

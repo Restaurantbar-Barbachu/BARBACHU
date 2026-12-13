@@ -21,7 +21,37 @@ import {
   terminate,
   type Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+interface FirebaseAppletConfig {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  storageBucket: string;
+  messagingSenderId: string;
+  appId: string;
+  firestoreDatabaseId?: string;
+}
+
+const localAppletConfigModules = import.meta.glob<{ default?: Partial<FirebaseAppletConfig> }>(
+  '../../firebase-applet-config.json',
+  { eager: true }
+);
+const localAppletConfig: Partial<FirebaseAppletConfig> =
+  Object.values(localAppletConfigModules)[0]?.default ?? {};
+
+function readViteEnv(key: string): string | undefined {
+  return (import.meta as { env?: Record<string, string | undefined> }).env?.[key];
+}
+
+const firebaseConfig: FirebaseAppletConfig = {
+  apiKey: readViteEnv('VITE_FIREBASE_API_KEY') || localAppletConfig.apiKey || '',
+  authDomain: readViteEnv('VITE_FIREBASE_AUTH_DOMAIN') || localAppletConfig.authDomain || '',
+  projectId: readViteEnv('VITE_FIREBASE_PROJECT_ID') || localAppletConfig.projectId || '',
+  storageBucket: readViteEnv('VITE_FIREBASE_STORAGE_BUCKET') || localAppletConfig.storageBucket || '',
+  messagingSenderId: readViteEnv('VITE_FIREBASE_MESSAGING_SENDER_ID') || localAppletConfig.messagingSenderId || '',
+  appId: readViteEnv('VITE_FIREBASE_APP_ID') || localAppletConfig.appId || '',
+  firestoreDatabaseId:
+    readViteEnv('VITE_FIREBASE_FIRESTORE_DATABASE_ID') || localAppletConfig.firestoreDatabaseId,
+};
 import {
   buildFirestoreIndexedDbNames,
   evaluateRecoveryAction,
@@ -31,14 +61,74 @@ import {
   type FirestoreCacheMode,
 } from '../utils/firestoreRecovery';
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'maurocazqiez013@gmail.com';
-export const FIREBASE_CONFIG = firebaseConfig;
-
-const app = initializeApp(firebaseConfig);
-
 function getViteEnv(key: string): string | undefined {
   return (import.meta as { env?: Record<string, string | undefined> }).env?.[key];
 }
+
+interface FirebaseAppletConfigShape {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId: string;
+  firestoreDatabaseId?: string;
+}
+
+function resolveFirebaseConfig(): FirebaseAppletConfigShape {
+  let localCfg: Partial<FirebaseAppletConfigShape> = {};
+  try {
+    const localModules = import.meta.glob<{ default?: Partial<FirebaseAppletConfigShape> }>(
+      '../../firebase-applet-config.json',
+      { eager: true }
+    );
+    localCfg = Object.values(localModules)[0]?.default || {};
+  } catch {
+    // Non-Vite runtime (e.g., node:test via tsx) relies on environment variables
+  }
+
+  const resolved: FirebaseAppletConfigShape = {
+    apiKey: getViteEnv('VITE_FIREBASE_API_KEY') || localCfg.apiKey || '',
+    authDomain: getViteEnv('VITE_FIREBASE_AUTH_DOMAIN') || localCfg.authDomain || '',
+    projectId: getViteEnv('VITE_FIREBASE_PROJECT_ID') || localCfg.projectId || '',
+    storageBucket: getViteEnv('VITE_FIREBASE_STORAGE_BUCKET') || localCfg.storageBucket || '',
+    messagingSenderId:
+      getViteEnv('VITE_FIREBASE_MESSAGING_SENDER_ID') || localCfg.messagingSenderId || '',
+    appId: getViteEnv('VITE_FIREBASE_APP_ID') || localCfg.appId || '',
+    firestoreDatabaseId:
+      getViteEnv('VITE_FIREBASE_FIRESTORE_DATABASE_ID') || localCfg.firestoreDatabaseId || '(default)',
+  };
+  return resolved;
+}
+
+export const BOOTSTRAPPED_ADMIN_EMAIL = (getViteEnv('VITE_ADMIN_EMAIL') || '').trim().toLowerCase();
+
+export function isBootstrappedAdminEmail(email?: string | null): boolean {
+  return Boolean(
+    BOOTSTRAPPED_ADMIN_EMAIL &&
+      typeof email === 'string' &&
+      email.trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL
+  );
+}
+
+const rawFirebaseConfig = resolveFirebaseConfig();
+export const isFirebaseConfigured = Boolean(
+  rawFirebaseConfig.apiKey && rawFirebaseConfig.projectId && rawFirebaseConfig.appId
+);
+
+const firebaseConfig: FirebaseAppletConfigShape = isFirebaseConfigured
+  ? rawFirebaseConfig
+  : {
+      ...rawFirebaseConfig,
+      apiKey: rawFirebaseConfig.apiKey || 'unconfigured-firebase-placeholder',
+      authDomain: rawFirebaseConfig.authDomain || 'unconfigured.invalid',
+      projectId: rawFirebaseConfig.projectId || 'barbachu-unconfigured',
+      appId: rawFirebaseConfig.appId || '1:000000000000:web:unconfigured',
+    };
+
+export const FIREBASE_CONFIG = firebaseConfig;
+
+const app = initializeApp(firebaseConfig);
 
 const isLocalhostBrowser =
   typeof window !== 'undefined' &&
@@ -59,9 +149,7 @@ function readPersistedCacheMode(): FirestoreCacheMode {
   }
 }
 
-const configuredDatabaseId =
-  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
-  'ai-studio-barbachu-d5d9c18a-3e30-4f57-83ae-eb37592edf0c';
+const configuredDatabaseId = firebaseConfig.firestoreDatabaseId || '(default)';
 
 let activeCacheMode: FirestoreCacheMode = readPersistedCacheMode();
 
@@ -433,6 +521,11 @@ export async function resolveGoogleRedirectResult(): Promise<User | null> {
 }
 
 export async function signInWithGoogle(): Promise<User> {
+  if (!isFirebaseConfigured) {
+    throw new Error(
+      'Falta configurar las variables de entorno de Firebase (VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_APP_ID).'
+    );
+  }
   try {
     const result = await signInWithPopup(auth, googleProvider);
     return result.user;

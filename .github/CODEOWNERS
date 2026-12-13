@@ -1,0 +1,6 @@
+# Propietarios predeterminados para revisión obligatoria de Pull Requests hacia main.
+# Comentado temporalmente para no bloquear Pull Requests si el equipo @Restaurantbar-Barbachu/admins
+# aún no existe en GitHub. Descomenta las líneas cuando crees el equipo o cámbialo por tu @usuario:
+# * @Restaurantbar-Barbachu/admins
+# /firestore.rules @Restaurantbar-Barbachu/admins
+# /.github/ @Restaurantbar-Barbachu/admins

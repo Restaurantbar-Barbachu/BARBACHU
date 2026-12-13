@@ -1,14 +1,17 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { User } from 'firebase/auth';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   AlertTriangle,
   Bell,
   BookOpen,
   Download,
   Edit3,
+  Loader2,
   Package,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -28,12 +31,15 @@ import {
 import {
   fsCreateInventoryItem,
   fsDeleteInventoryItem,
+  fsFetchAllInventorySnapshot,
+  fsFetchInventoryMovementsPage,
   fsSaveInventoryMovement,
   fsUpdateInventoryItemMetadata,
   fsVerifyAnyAdminPinFromFirestore,
 } from '../lib/firestoreSync';
 import { downloadCsvFile } from '../utils/csv';
 import { verifyPinSecret } from '../utils/pinSecurity';
+import { mergeRecordsUpsert } from '../utils/salesWindow';
 import { IosPinPadModal } from './IosPinPadModal';
 
 interface InventoryManagementViewProps {
@@ -98,7 +104,79 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
   const [editMinStock, setEditMinStock] = useState<string>('0');
   const [editMaxStock, setEditMaxStock] = useState<string>('0');
 
+  const [cloudSyncing, setCloudSyncing] = useState<boolean>(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [loadingMoreMovements, setLoadingMoreMovements] = useState<boolean>(false);
+  const [hasMoreMovements, setHasMoreMovements] = useState<boolean>(false);
+  const movementsCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+
   const canEditInventoryMeta = isFirebaseAdmin || state.activeUser.role === 'admin';
+
+  const refreshInventoryFromCloud = useCallback(async () => {
+    if (!firebaseUser) return;
+    setCloudSyncing(true);
+    setCloudError(null);
+    try {
+      const [invSnap, movPage] = await Promise.all([
+        fsFetchAllInventorySnapshot(firebaseUser),
+        fsFetchInventoryMovementsPage(firebaseUser, { pageSize: 100 }),
+      ]);
+      movementsCursorRef.current = movPage.nextCursor;
+      setHasMoreMovements(movPage.hasMore);
+      setState((prev) => ({
+        ...prev,
+        inventory: invSnap.complete
+          ? invSnap.inventory
+          : { ...(prev.inventory || {}), ...invSnap.inventory },
+        inventoryMovements: mergeRecordsUpsert(
+          prev.inventoryMovements || [],
+          movPage.items,
+          (m) => m.id
+        ).sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)),
+      }));
+    } catch (err) {
+      setCloudError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo actualizar inventario y movimientos desde Firestore.'
+      );
+    } finally {
+      setCloudSyncing(false);
+    }
+  }, [firebaseUser, setState]);
+
+  const handleLoadMoreMovements = useCallback(async () => {
+    if (!firebaseUser || !movementsCursorRef.current || loadingMoreMovements) return;
+    setLoadingMoreMovements(true);
+    setCloudError(null);
+    try {
+      const movPage = await fsFetchInventoryMovementsPage(firebaseUser, {
+        cursor: movementsCursorRef.current,
+        pageSize: 100,
+      });
+      movementsCursorRef.current = movPage.nextCursor;
+      setHasMoreMovements(movPage.hasMore);
+      setState((prev) => ({
+        ...prev,
+        inventoryMovements: mergeRecordsUpsert(
+          prev.inventoryMovements || [],
+          movPage.items,
+          (m) => m.id
+        ).sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)),
+      }));
+    } catch (err) {
+      setCloudError(
+        err instanceof Error ? err.message : 'No se pudieron cargar movimientos anteriores.'
+      );
+    } finally {
+      setLoadingMoreMovements(false);
+    }
+  }, [firebaseUser, loadingMoreMovements, setState]);
+
+  useEffect(() => {
+    if (!firebaseUser) return;
+    void refreshInventoryFromCloud();
+  }, [firebaseUser, activeSubTab, refreshInventoryFromCloud]);
 
   const openEditMetaModal = (item: InventoryItem) => {
     setEditMetaItem(item);
@@ -555,6 +633,21 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
+            {firebaseUser && (
+              <button
+                type="button"
+                onClick={() => void refreshInventoryFromCloud()}
+                disabled={cloudSyncing}
+                className="min-h-[42px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-[#e8d090] border border-white/15 text-xs font-semibold flex items-center gap-2 transition-[background-color,transform] duration-150 active:scale-[0.98] disabled:opacity-60"
+              >
+                {cloudSyncing ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-4 h-4" />
+                )}
+                <span>{cloudSyncing ? 'Sincronizando...' : 'Actualizar nube'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIsGuideOpen(true)}
@@ -578,6 +671,34 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
             </button>
           </div>
         </div>
+
+        {(cloudSyncing || cloudError) && (
+          <div
+            className={`px-3.5 py-2.5 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+              cloudError
+                ? 'bg-[#e05252]/10 border-[#e05252]/40 text-[#f0e6d3]'
+                : 'bg-[#c8a84b]/10 border-[#c8a84b]/30 text-[#e8d090]'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {cloudSyncing && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>
+                {cloudError
+                  ? `Error al refrescar inventario: ${cloudError}`
+                  : 'Actualizando catálogo de insumos y movimientos desde Firestore...'}
+              </span>
+            </div>
+            {cloudError && (
+              <button
+                type="button"
+                onClick={() => void refreshInventoryFromCloud()}
+                className="px-3 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold"
+              >
+                Reintentar
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Stats Row */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
@@ -1022,6 +1143,24 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
               </tbody>
             </table>
           </div>
+
+          {hasMoreMovements && firebaseUser && (
+            <div className="pt-2 flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => void handleLoadMoreMovements()}
+                disabled={loadingMoreMovements}
+                className="min-h-[40px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-[#e8d090] flex items-center gap-2 transition-colors disabled:opacity-60"
+              >
+                {loadingMoreMovements && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>
+                  {loadingMoreMovements
+                    ? 'Cargando movimientos anteriores...'
+                    : 'Cargar movimientos anteriores'}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
