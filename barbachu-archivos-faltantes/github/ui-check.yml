@@ -1,0 +1,38 @@
+# Revisa las líneas de interfaz añadidas en cada PR o commit con uxkin/ui-check.
+name: UI Check
+
+on:
+  pull_request:
+    branches: ["main"]
+  push:
+    branches: ["main"]
+
+# Permisos mínimos: la acción solo lee el repositorio local y genera anotaciones.
+permissions:
+  contents: read
+
+# Evita ejecutar revisiones obsoletas cuando llegan nuevos commits.
+concurrency:
+  group: ui-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui-check:
+    name: Revisión de UI (UXKIN)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Ejecutar UXKIN UI Check
+        uses: uxkin/ui-check@v1
+        with:
+          fail-on: error
+          paths: |
+            src/**/*.{tsx,jsx,ts,js,css}
+            index.html
+            tailwind.config.js
