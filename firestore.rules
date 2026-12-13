@@ -9,7 +9,7 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // Phase 3: Hardened Global Helpers
+    // Hardened Global Identity, Role & Permission Helpers
     // -------------------------------------------------------------------------
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
@@ -39,12 +39,49 @@ service cloud.firestore {
       return isVerified() && request.auth.uid == userId;
     }
 
-    function isAdminEmail() {
-      return isVerified() && userEmail() == 'maurocazqiez013@gmail.com';
+    function posConfigMainPath() {
+      return /databases/$(database)/documents/pos_config/main;
+    }
+
+    function isWorkspaceOwner() {
+      return isVerified() &&
+        exists(posConfigMainPath()) &&
+        get(posConfigMainPath()).data.ownerUid == request.auth.uid;
     }
 
     function isAdmin() {
-      return isAdminEmail() || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        isWorkspaceOwner()
+      );
+    }
+
+    function callerProfilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function callerRole() {
+      return exists(callerProfilePath()) && get(callerProfilePath()).data.role is string
+        ? get(callerProfilePath()).data.role
+        : '';
+    }
+
+    function roleHasPermission(role, permKey) {
+      return role in ['admin', 'caja', 'mesero', 'cocina'] &&
+        exists(posConfigMainPath()) &&
+        get(posConfigMainPath()).data.permissions is map &&
+        role in get(posConfigMainPath()).data.permissions &&
+        get(posConfigMainPath()).data.permissions[role] is map &&
+        get(posConfigMainPath()).data.permissions[role][permKey] == true;
+    }
+
+    // Server-side 'acceso-pos' check combining /users/{uid}.role and /pos_config/main.permissions
+    function hasPosAccess() {
+      return isAdmin() || (isVerified() && roleHasPermission(callerRole(), 'acceso-pos'));
+    }
+
+    function hasPosPerm(permKey) {
+      return isAdmin() || (hasPosAccess() && roleHasPermission(callerRole(), permKey));
     }
 
     function hasUserDoc() {
@@ -89,13 +126,11 @@ service cloud.firestore {
 
     // Cost-optimized list guard (zero get/exists calls inside allow list, statically query-provable)
     function canListWorkspaceDoc() {
-      return isAdminEmail() || (
-        isVerified() &&
+      return isVerified() &&
         request.auth.token.email is string && (
           existing().ownerUid == request.auth.uid ||
           request.auth.token.email.lower() in existing().authorizedEmails
-        )
-      );
+        );
     }
 
     function isValidOrderItemModifier(m) {
@@ -139,7 +174,7 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // Entity Validation Blueprints (Phase 4)
+    // Entity Validation Blueprints
     // -------------------------------------------------------------------------
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
@@ -480,14 +515,14 @@ service cloud.firestore {
     // PII-isolated user profiles
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdminEmail();
+      allow list: if isAdmin();
       allow create: if isValidId(userId) &&
         isVerified() &&
         isOwner(userId) &&
         isValidUserProfile(incoming(), userId) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        (isAdminEmail() || incoming().role != 'admin');
+        (isAdmin() || incoming().role != 'admin');
       allow update: if isValidId(userId) &&
         isVerified() &&
         isValidUserProfile(incoming(), userId) &&
@@ -502,18 +537,21 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && isAdmin();
     }
 
-    // Admin registry
+    // Admin registry (managed by existing admins, recoverable by /pos_config/main.ownerUid, or bootstrapped on empty workspace)
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
-      allow list: if isAdminEmail();
+      allow list: if isAdmin();
       allow create: if isValidId(adminUid) &&
-        isAdminEmail() &&
         isValidAdminMarker(incoming(), adminUid) &&
-        incoming().grantedAt == request.time;
+        incoming().grantedAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(adminUid) && incoming().uid == request.auth.uid && !exists(posConfigMainPath()))
+        );
       allow update, delete: if false;
     }
 
-    // Global POS configuration & permissions
+    // Global POS configuration & permissions matrix (writable only by Admin; counters updatable by active POS cash/order staff)
     match /pos_config/{configId} {
       allow get: if isValidId(configId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
@@ -530,15 +568,16 @@ service cloud.firestore {
         (
           isAdmin() ||
           (isWorkspaceMember() &&
+           (hasPosPerm('canTakeOrders') || hasPosPerm('canCollectPayment')) &&
            incoming().diff(existing()).affectedKeys().hasOnly(['nextOrderNumber', 'nextReceiptNumber', 'updatedAt']))
         );
       allow delete: if false;
     }
 
-    // Catalog products (readable by verified staff or public enabled/sold-out menu items, writable only by Admin)
+    // Catalog products (readable publicly for active/soldOut menu items or by verified POS staff; writable ONLY by Admin)
     match /products/{productId} {
-      allow get: if isValidId(productId) && (isVerified() || existing().saleEnabled == true || existing().soldOut == true);
-      allow list: if isVerified() || existing().saleEnabled == true || existing().soldOut == true;
+      allow get: if isValidId(productId) && (isVerified() || (resource != null && (existing().saleEnabled == true || existing().soldOut == true)));
+      allow list: if isVerified() || (request.query.limit <= 300 && existing().saleEnabled == true);
       allow create: if isValidId(productId) &&
         isAdmin() &&
         isValidProduct(incoming()) &&
@@ -553,14 +592,15 @@ service cloud.firestore {
 
     // Live Orders & KDS (roles validated server-side: admin, caja, mesero, cocina)
     match /orders/{orderId} {
-      allow get: if isValidId(orderId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
+      allow get: if isValidId(orderId) && canGetWorkspaceDoc() && hasPosAccess();
+      allow list: if canListWorkspaceDoc() && hasPosAccess();
       allow create: if isValidId(orderId) &&
         hasPosRole(['admin', 'caja', 'mesero']) &&
         isValidOrder(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        (isAdmin() || (incoming().paid == false && incoming().discountCents == 0));
       allow update: if isValidId(orderId) &&
         isVerified() &&
         isValidOrder(incoming()) &&
@@ -583,10 +623,10 @@ service cloud.firestore {
       allow delete: if isValidId(orderId) && isAdmin();
     }
 
-    // Sales & Tickets
+    // Sales & Tickets (created ONLY by cashier / admin with 'acceso-pos' and 'canCollectPayment')
     match /sales/{saleId} {
-      allow get: if isValidId(saleId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
+      allow get: if isValidId(saleId) && canGetWorkspaceDoc() && hasPosAccess();
+      allow list: if canListWorkspaceDoc() && hasPosAccess();
       allow create: if isValidId(saleId) &&
         hasPosRole(['admin', 'caja']) &&
         isValidSale(incoming()) &&
@@ -600,10 +640,10 @@ service cloud.firestore {
       allow delete: if isValidId(saleId) && isAdmin();
     }
 
-    // Cash Shifts
+    // Cash Shifts (opened/cut/updated ONLY by cashier / admin)
     match /shifts/{shiftId} {
-      allow get: if isValidId(shiftId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
+      allow get: if isValidId(shiftId) && canGetWorkspaceDoc() && hasPosAccess();
+      allow list: if canListWorkspaceDoc() && hasPosAccess();
       allow create: if isValidId(shiftId) &&
         hasPosRole(['admin', 'caja']) &&
         isValidShift(incoming()) &&
@@ -619,6 +659,7 @@ service cloud.firestore {
           (isWorkspaceRoleMember(['caja']) &&
            existing().isOpen == true &&
            incoming().totalSalesCents >= existing().totalSalesCents &&
+           (incoming().isOpen == true || hasPosPerm('canCashShiftCut')) &&
            incoming().diff(existing()).affectedKeys().hasOnly([
              'cashSalesCents', 'cardSalesCents', 'transferSalesCents', 'totalSalesCents', 'expectedCashCents',
              'retirosCents', 'depositosCents',
@@ -628,10 +669,10 @@ service cloud.firestore {
       allow delete: if isValidId(shiftId) && isAdmin();
     }
 
-    // Ingredient Inventory
+    // Ingredient Inventory (admin CRUD; cashier automatic stock deduction on checkout)
     match /inventory/{itemId} {
-      allow get: if isValidId(itemId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
+      allow get: if isValidId(itemId) && canGetWorkspaceDoc() && hasPosAccess();
+      allow list: if canListWorkspaceDoc() && hasPosAccess();
       allow create: if isValidId(itemId) &&
         isAdmin() &&
         isValidInventoryItem(incoming()) &&
@@ -653,19 +694,19 @@ service cloud.firestore {
       allow delete: if isValidId(itemId) && isAdmin();
     }
 
-    // Inventory Movements (append-only)
+    // Inventory Movements (append-only, written by Admin or checkout stock deductions)
     match /inventory_movements/{movementId} {
-      allow get: if isValidId(movementId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
+      allow get: if isValidId(movementId) && canGetWorkspaceDoc() && hasPosAccess();
+      allow list: if canListWorkspaceDoc() && hasPosAccess();
       allow create: if isValidId(movementId) &&
-        isVerified() &&
+        (isAdmin() || hasPosPerm('canCollectPayment')) &&
         isValidInventoryMovement(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().at == request.time;
       allow update, delete: if false;
     }
 
-    // Staff directory & hashed PINs
+    // Staff directory & hashed PINs (managed exclusively by Admin)
     match /staff_users/{staffId} {
       allow get: if isValidId(staffId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
@@ -678,17 +719,17 @@ service cloud.firestore {
       allow delete: if isValidId(staffId) && isAdmin();
     }
 
-    // Time Clock attendance records
+    // Time Clock attendance records (requires active 'acceso-pos')
     match /staff_clock/{clockId} {
-      allow get: if isValidId(clockId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
+      allow get: if isValidId(clockId) && canGetWorkspaceDoc() && hasPosAccess();
+      allow list: if canListWorkspaceDoc() && hasPosAccess();
       allow create: if isValidId(clockId) &&
-        isVerified() &&
+        hasPosAccess() &&
         isValidTimeClock(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().clockIn == request.time;
       allow update: if isValidId(clockId) &&
-        isVerified() &&
+        hasPosAccess() &&
         isValidTimeClock(incoming()) &&
         incoming().ownerUid == existing().ownerUid &&
         incoming().clockIn == existing().clockIn &&
@@ -702,12 +743,12 @@ service cloud.firestore {
       allow delete: if isValidId(clockId) && isAdmin();
     }
 
-    // Operational Audit Logs (strictly append-only)
+    // Operational Audit Logs (strictly append-only, requires active 'acceso-pos')
     match /audit_logs/{auditId} {
-      allow get: if isValidId(auditId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
+      allow get: if isValidId(auditId) && canGetWorkspaceDoc() && hasPosAccess();
+      allow list: if canListWorkspaceDoc() && hasPosAccess();
       allow create: if isValidId(auditId) &&
-        isVerified() &&
+        hasPosAccess() &&
         isValidAuditLog(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().at == request.time;
@@ -719,13 +760,13 @@ service cloud.firestore {
       allow get: if isValidId(terminalId) && canGetWorkspaceDoc();
       allow list: if canListWorkspaceDoc();
       allow create: if isValidId(terminalId) &&
-        isVerified() &&
+        hasPosAccess() &&
         isValidTerminalSession(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().lastSeenAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(terminalId) &&
-        isVerified() &&
+        hasPosAccess() &&
         isValidTerminalSession(incoming()) &&
         incoming().ownerUid == existing().ownerUid &&
         incoming().lastSeenAt == request.time &&
@@ -735,9 +776,10 @@ service cloud.firestore {
     }
 
     // Incoming customer orders submitted from the public digital menu
+    // Only Admin, Caja, and Mesero (with 'acceso-pos') can read/accept/reject customer orders
     match /digital_menu_orders/{orderId} {
-      allow get: if isValidId(orderId) && isVerified();
-      allow list: if isVerified() && existing().source == 'menu_digital';
+      allow get: if isValidId(orderId) && (isAdmin() || hasPosPerm('canTakeOrders') || hasPosPerm('canCollectPayment'));
+      allow list: if (isAdmin() || hasPosPerm('canTakeOrders') || hasPosPerm('canCollectPayment')) && existing().source == 'menu_digital';
       allow create: if isValidId(orderId) &&
         isValidDigitalMenuOrder(incoming()) &&
         incoming().id == orderId &&
@@ -747,7 +789,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(orderId) &&
-        isVerified() &&
+        (isAdmin() || hasPosPerm('canTakeOrders') || hasPosPerm('canCollectPayment')) &&
         isValidDigitalMenuOrder(incoming()) &&
         existing().status == 'pending_pos' &&
         incoming().status in ['accepted', 'rejected'] &&
@@ -758,10 +800,10 @@ service cloud.firestore {
       allow delete: if isValidId(orderId) && isAdmin();
     }
 
-    // Public digital menu sections configured by Admin
+    // Public digital menu sections configured ONLY by Admin
     match /menu_sections/{sectionId} {
-      allow get: if isValidId(sectionId) && (isVerified() || existing().active == true);
-      allow list: if isVerified() || existing().active == true;
+      allow get: if isValidId(sectionId) && (isVerified() || (resource != null && existing().active == true));
+      allow list: if isVerified() || (request.query.limit <= 100 && existing().active == true);
       allow create: if isValidId(sectionId) &&
         isAdmin() &&
         isValidMenuSection(incoming(), sectionId) &&
@@ -787,7 +829,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         existsAfter(/databases/$(database)/documents/digital_menu_orders/$(orderId));
       allow update: if isValidId(orderId) &&
-        isVerified() &&
+        hasPosAccess() &&
         isValidPublicOrderStatus(incoming()) &&
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&

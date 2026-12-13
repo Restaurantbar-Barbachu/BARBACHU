@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -14,7 +14,7 @@ import {
   CartesianGrid,
   Legend,
 } from 'recharts';
-import { BarChart3, Clock, CreditCard, TrendingUp, UtensilsCrossed } from 'lucide-react';
+import { BarChart3, Clock, CreditCard, Loader2, TrendingUp, UtensilsCrossed } from 'lucide-react';
 import { FullPosState } from '../types';
 import { formatMoney } from '../storage';
 import {
@@ -23,9 +23,12 @@ import {
   buildSalesTrend,
   toLocalDateKey,
 } from '../utils/dashboardMetrics';
+import type { SalesHistoryCoverageState } from '../utils/salesWindow';
 
 interface PosAnalyticsDashboardProps {
   state: FullPosState;
+  historyStatus?: SalesHistoryCoverageState;
+  onEnsureRangeDays?: (days: number) => void;
   onRefresh?: () => void;
 }
 
@@ -71,10 +74,31 @@ const CustomTooltip = ({ active, payload, label }: {
   return null;
 };
 
-export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ state }) => {
+export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({
+  state,
+  historyStatus,
+  onEnsureRangeDays,
+}) => {
   const [timeRange, setTimeRange] = useState<'hoy' | 'semana' | 'mes'>('hoy');
   const [productMetric, setProductMetric] = useState<'revenue' | 'units'>('revenue');
   const [salesChartType, setSalesChartType] = useState<'daily' | 'hourly'>('daily');
+
+  const requestedRangeDays = timeRange === 'mes' ? 30 : 7;
+
+  useEffect(() => {
+    onEnsureRangeDays?.(requestedRangeDays);
+  }, [onEnsureRangeDays, requestedRangeDays]);
+
+  const isLoadingRange = Boolean(
+    historyStatus?.loading &&
+      (historyStatus.loadedDays < requestedRangeDays ||
+        historyStatus.requestedDays >= requestedRangeDays)
+  );
+  const isPartialCoverage = Boolean(
+    !isLoadingRange &&
+      historyStatus &&
+      (historyStatus.error || (historyStatus.loadedDays >= requestedRangeDays && !historyStatus.complete))
+  );
 
   const filteredSales = useMemo(() => {
     const now = new Date();
@@ -83,7 +107,8 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
       return state.sales.filter((s) => toLocalDateKey(s.paidAt) === todayKey);
     }
     const cutoff = new Date(now);
-    cutoff.setDate(cutoff.getDate() - (timeRange === 'semana' ? 7 : 30));
+    cutoff.setHours(0, 0, 0, 0);
+    cutoff.setDate(cutoff.getDate() - ((timeRange === 'semana' ? 7 : 30) - 1));
     return state.sales.filter((s) => new Date(s.paidAt) >= cutoff);
   }, [state.sales, timeRange]);
 
@@ -107,8 +132,12 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
     return new Set(tableOrders.map((o) => o.location)).size;
   }, [state.orders]);
 
-  // Real 7-day daily sales history & hourly breakdown via shared dashboardMetrics helpers
-  const dailySalesData = useMemo(() => buildSalesTrend(state.sales, 7), [state.sales]);
+  // Real N-day daily sales history & hourly breakdown via shared dashboardMetrics helpers
+  const dailyTrendDays = timeRange === 'mes' ? 30 : 7;
+  const dailySalesData = useMemo(
+    () => buildSalesTrend(state.sales, dailyTrendDays),
+    [state.sales, dailyTrendDays]
+  );
   const hourlySalesData = useMemo(() => buildHourlySalesTrend(state.sales), [state.sales]);
   const hasChartSales =
     salesChartType === 'daily'
@@ -185,6 +214,33 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
         </div>
       </div>
 
+      {(isLoadingRange || isPartialCoverage) && (
+        <div
+          role="status"
+          className="px-4 py-2.5 rounded-2xl bg-[#161618]/80 border border-[#c8a84b]/30 text-xs text-[#e8d090] flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {isLoadingRange && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[#c8a84b]" />}
+            <span>
+              {isLoadingRange
+                ? `Cargando historial real de ${requestedRangeDays} días desde Firestore...`
+                : historyStatus?.error
+                ? `Cobertura parcial (${requestedRangeDays} días): ${historyStatus.error}`
+                : `Historial parcial (${requestedRangeDays} días): se alcanzó el límite máximo de consulta por sesión.`}
+            </span>
+          </div>
+          {!isLoadingRange && onEnsureRangeDays && (
+            <button
+              type="button"
+              onClick={() => onEnsureRangeDays(requestedRangeDays)}
+              className="px-2.5 py-1 rounded-lg bg-[#c8a84b]/20 hover:bg-[#c8a84b]/30 text-[#e8d090] font-semibold whitespace-nowrap shrink-0"
+            >
+              Reintentar
+            </button>
+          )}
+        </div>
+      )}
+
       {/* KPI Performance Cards Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="p-5 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-lg">
@@ -255,7 +311,7 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({ st
                 </h3>
                 <p className="text-xs text-[rgba(240,230,211,0.72)]">
                   {salesChartType === 'daily'
-                    ? 'Historial real de últimos 7 días'
+                    ? `Historial real de últimos ${dailyTrendDays} días`
                     : 'Comportamiento real por hora en el rango elegido'}
                 </p>
               </div>

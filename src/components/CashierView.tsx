@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { closeAndPayOrder, hasUnservedItems, lineTotalCents, locationLabel, uid } from '../core';
+import { filterSalesForShift } from '../utils/salesWindow';
 import {
   fsCloseAndPayOrder,
   fsCloseShift,
@@ -90,6 +91,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
     const [physicalCashCount, setPhysicalCashCount] = useState<string>('');
     const [openingCashInput, setOpeningCashInput] = useState<string>('0');
     const [confirmUnservedPay, setConfirmUnservedPay] = useState<boolean>(false);
+    const [showAllLoadedSales, setShowAllLoadedSales] = useState<boolean>(false);
 
     // Cash Drawer Movement Modal
     const [drawerModalType, setDrawerModalType] = useState<'deposito' | 'retiro' | null>(null);
@@ -106,7 +108,17 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
       [state.orders, payOrderId]
     );
 
-    const reversedSales = useMemo(() => state.sales.slice().reverse(), [state.sales]);
+    const shiftScopedSales = useMemo(
+      () => filterSalesForShift(state.sales, state.shift),
+      [state.sales, state.shift]
+    );
+
+    const visibleSales = useMemo(
+      () => (showAllLoadedSales ? state.sales : shiftScopedSales),
+      [showAllLoadedSales, shiftScopedSales, state.sales]
+    );
+
+    const reversedSales = useMemo(() => visibleSales.slice().reverse(), [visibleSales]);
 
     const executePaymentConfirmed = (order: Order, forceMarkServed: boolean) => {
       if (!canCollectPayment) {
@@ -808,13 +820,36 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
 
           {/* Sales history of current shift (paginated) */}
           <div className="p-6 ios-glass-card">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-serif font-bold text-base text-white tracking-[-0.02em]">
-                Historial de Ventas
-              </h3>
-              <span className="text-xs text-[rgba(240,230,211,0.68)] tabular-nums">
-                {state.sales.length} cobros
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 className="font-serif font-bold text-base text-white tracking-[-0.02em]">
+                  {showAllLoadedSales ? 'Historial de Ventas Cargadas' : 'Cobros del Turno Actual'}
+                </h3>
+                <p className="text-[11px] text-[rgba(240,230,211,0.65)] tabular-nums">
+                  {state.shift.isOpen
+                    ? `Desde apertura: ${new Date(state.shift.openedAt).toLocaleString('es-MX', {
+                        dateStyle: 'short',
+                        timeStyle: 'short',
+                      })}`
+                    : 'Último turno registrado'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {state.sales.length > shiftScopedSales.length && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllLoadedSales((prev) => !prev)}
+                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-[#e8d090] transition-colors"
+                  >
+                    {showAllLoadedSales
+                      ? `Solo turno (${shiftScopedSales.length})`
+                      : `Ver todos (${state.sales.length})`}
+                  </button>
+                )}
+                <span className="text-xs text-[rgba(240,230,211,0.68)] tabular-nums">
+                  {visibleSales.length} cobros
+                </span>
+              </div>
             </div>
             {reversedSales.length === 0 ? (
               <div className="py-8 text-center text-[#9da5b4] text-xs">

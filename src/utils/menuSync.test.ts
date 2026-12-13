@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { RESTAURANT_MENU_SECTIONS } from '../data/restaurantMenu';
 import {
   buildSyncedMenuSections,
+  buildWhatsAppOrderUrl,
   inferMenuItemStation,
   matchesMenuItemFilter,
 } from './menuSync';
@@ -108,3 +109,11 @@ test('Aguachile routes to cocina and unedited SoftRestaurant shorthand keeps edi
   assert.equal(alas?.name, 'Alas Especiales Editadas');
   assert.equal(alas?.price, '$115');
 });
+
+test('buildWhatsAppOrderUrl routes through server-side /api/pedir without embedding phone numbers', () => {
+  const url = buildWhatsAppOrderUrl({ name: 'Elote Barbachu', price: '$85' });
+  assert.ok(url.startsWith('/api/pedir?t='));
+  assert.equal(url.includes('wa.me'), false);
+  assert.equal(/\d{10,}/.test(url), false);
+});
+

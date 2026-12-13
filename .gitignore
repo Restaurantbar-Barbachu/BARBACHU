@@ -1,27 +1,48 @@
-# Dependencies
+# Dependencies & alternate lockfiles
 node_modules/
+bun.lock
 
-# Build output
+# Build outputs & generated assets
 dist/
 dist-ssr/
+dev-dist/
+.build-outputs/
 *.local
 
-# Logs
+# Android / Capacitor build outputs (conservar proyecto android/, excluir compilados y web assets copiados)
+android/app/src/main/assets/public/
+android/.gradle/
+android/build/
+android/app/build/
+app-debug.apk
+*.apk
+*.aab
+*.keystore
+
+# AI Studio & local platform metadata / config
+.aistudio/
+public/assets/aistudio/
+public/public/
+firebase-blueprint.json
+firebase-applet-config.json
+metadata.json
+DRAFT_firestore.rules
+.playwright-cli/
+
+# Environment
+.env
+.env*
+!.env.example
+
+# Logs & Firebase cache
 logs/
 *.log
 firestore-debug.log
 firebase-debug.log
 ui-debug.log
 firestore-debug.log.*
-
-# Firebase
 .firebase/
 .firebaserc
-
-# Environment
-.env
-.env.*
-!.env.example
 
 # Editor / OS
 .vscode/*

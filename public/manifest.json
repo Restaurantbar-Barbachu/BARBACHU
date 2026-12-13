@@ -12,6 +12,7 @@
   "theme_color": "#0a0a0b",
   "lang": "es-MX",
   "dir": "ltr",
+  "prefer_related_applications": false,
   "categories": ["food", "business", "productivity"],
   "icons": [
     {

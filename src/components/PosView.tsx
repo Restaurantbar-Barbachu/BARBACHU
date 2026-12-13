@@ -41,6 +41,7 @@ import {
   UserCheck,
   UtensilsCrossed,
   X,
+  Zap,
 } from 'lucide-react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
@@ -137,11 +138,12 @@ import {
   testConnection,
 } from '../lib/firebase';
 import { isFirestoreInternalAssertionError } from '../utils/firestoreRecovery';
-import { mergePaginatedRecords } from '../utils/firestoreQueries';
+import { getAllowedViewsMap, resolvePosRoleCapabilities } from '../utils/posRoleViews';
 import {
   bootstrapWorkspace,
   deleteTerminalSession,
   ensureEmailList,
+  fetchSalesHistorySince,
   fsDeleteProduct,
   fsFetchSalesPage,
   fsSaveProduct,
@@ -205,6 +207,14 @@ import {
   normalizeModifierName,
   normalizeModifierScope,
 } from '../utils/modifiers';
+import {
+  computeHistoryCutoffIso,
+  mergeAndSortSales,
+  mergeRecordsUpsert,
+  resolveShiftSalesWindowStart,
+  type SalesHistoryCoverageState,
+} from '../utils/salesWindow';
+import { setActiveOrderDraftState } from '../utils/swUpdate';
 
 export { useModifiers };
 export type { ModifierOption };
@@ -239,12 +249,24 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const [state, setState] = useState<FullPosState>(() => loadPosState());
   const [view, setView] = useState<PosViewRoute>('dashboard');
 
-  // Sales pagination refs/state
+  // Sales pagination & window refs/state (workspace recent + active shift window + N-day history)
   const salesNextCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const workspaceSalesRef = useRef<Sale[]>([]);
+  const shiftWindowSalesRef = useRef<Sale[]>([]);
   const olderSalesRef = useRef<Sale[]>([]);
   const hasLoadedExtraSalesRef = useRef<boolean>(false);
+  const loadedHistoryDaysRef = useRef<number>(0);
+  const historyCoverageCompleteRef = useRef<boolean>(true);
+  const historyFetchPromiseRef = useRef<{ days: number; promise: Promise<void> } | null>(null);
   const [hasMoreSales, setHasMoreSales] = useState<boolean>(false);
   const [loadingMoreSales, setLoadingMoreSales] = useState<boolean>(false);
+  const [salesHistoryState, setSalesHistoryState] = useState<SalesHistoryCoverageState>({
+    loading: false,
+    requestedDays: 0,
+    loadedDays: 0,
+    complete: true,
+    error: null,
+  });
 
   // Modifiers Modal UI State
   const [modifierModalProduct, setModifierModalProduct] = useState<SoftProduct | null>(null);
@@ -322,6 +344,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const [isNavDrawerOpen, setIsNavDrawerOpen] = useState<boolean>(false);
   const [digitalMenuOrders, setDigitalMenuOrders] = useState<DigitalMenuOrder[]>([]);
   const [isMenuOrdersModalOpen, setIsMenuOrdersModalOpen] = useState<boolean>(false);
+  const [showQuickStockModal, setShowQuickStockModal] = useState<boolean>(false);
+  const soldOutCount = useMemo(() => (state.products || []).filter((p) => p.soldOut).length, [state.products]);
   const [processingMenuOrderId, setProcessingMenuOrderId] = useState<string | null>(null);
   const pendingNotificationOrderRef = useRef<{
     orderId: string;
@@ -466,15 +490,27 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               salesNextCursorRef.current = pagination.nextCursor;
               setHasMoreSales(pagination.hasMore);
             }
-            setState((prev) => {
-              const merged = mergePaginatedRecords(sales, olderSalesRef.current, (s) => s.id);
-              merged.sort((a, b) => a.paidAt.localeCompare(b.paidAt));
-              return { ...prev, sales: merged };
-            });
+            workspaceSalesRef.current = sales;
+            setState((prev) => ({
+              ...prev,
+              sales: mergeAndSortSales(
+                olderSalesRef.current,
+                workspaceSalesRef.current,
+                shiftWindowSalesRef.current
+              ),
+            }));
           },
           onShift: (shift) => setState((prev) => ({ ...prev, shift })),
           onInventory: (inventory) => setState((prev) => ({ ...prev, inventory })),
-          onMovements: (inventoryMovements) => setState((prev) => ({ ...prev, inventoryMovements })),
+          onMovements: (inventoryMovements) =>
+            setState((prev) => ({
+              ...prev,
+              inventoryMovements: mergeRecordsUpsert(
+                prev.inventoryMovements || [],
+                inventoryMovements,
+                (m) => m.id
+              ).sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)),
+            })),
           onUsers: (users) =>
             setState((prev) => {
               const matchedEmailUser = activeUser.email
@@ -489,7 +525,13 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               return { ...prev, users, activeUser: nextActive };
             }),
           onClock: (staffClock) => setState((prev) => ({ ...prev, staffClock })),
-          onAudit: (audit) => setState((prev) => ({ ...prev, audit })),
+          onAudit: (audit) =>
+            setState((prev) => ({
+              ...prev,
+              audit: mergeRecordsUpsert(prev.audit || [], audit, (a) => a.id).sort(
+                (a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)
+              ),
+            })),
           onWarning: (warnMsg) => {
             if (!active) return;
             console.warn('Firestore secondary listener warning:', warnMsg);
@@ -519,8 +561,13 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
     return () => {
       active = false;
+      workspaceSalesRef.current = [];
+      shiftWindowSalesRef.current = [];
       olderSalesRef.current = [];
       hasLoadedExtraSalesRef.current = false;
+      loadedHistoryDaysRef.current = 0;
+      historyCoverageCompleteRef.current = true;
+      historyFetchPromiseRef.current = null;
       salesNextCursorRef.current = null;
       if (unsubWorkspace) unsubWorkspace();
       if (unsubTerminals) unsubTerminals();
@@ -598,17 +645,55 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
   // Subscribe to incoming orders submitted by customers from the digital menu
   useEffect(() => {
-    if (!authReady || !firebaseUserUid || !workspaceAuthorized || cloudBooting) {
+    const activeUser = firebaseUserRef.current;
+    if (
+      !authReady ||
+      !activeUser ||
+      !firebaseUserUid ||
+      !workspaceAuthorized ||
+      !posAccessAllowed ||
+      cloudBooting
+    ) {
       return;
     }
-    const unsub = subscribeDigitalMenuOrders(
-      (orders) => setDigitalMenuOrders(orders),
+
+    const windowStartIso = resolveShiftSalesWindowStart({
+      isOpen: state.shift.isOpen,
+      openedAt: state.shift.openedAt,
+    });
+
+    const unsubShiftSales = subscribeShiftSalesWindow(
+      activeUser,
+      windowStartIso,
+      (shiftSales) => {
+        shiftWindowSalesRef.current = shiftSales;
+        setState((prev) => ({
+          ...prev,
+          sales: mergeAndSortSales(
+            olderSalesRef.current,
+            workspaceSalesRef.current,
+            shiftWindowSalesRef.current
+          ),
+        }));
+      },
       (err) => {
-        console.warn('Digital menu orders listener notice:', err.message);
+        console.warn('Shift sales window listener notice:', err.message);
       }
     );
-    return () => unsub();
-  }, [authReady, firebaseUserUid, workspaceAuthorized, cloudBooting]);
+
+    return () => {
+      unsubShiftSales();
+    };
+  }, [
+    authReady,
+    firebaseUserUid,
+    workspaceAuthorized,
+    posAccessAllowed,
+    cloudBooting,
+    state.shift.id,
+    state.shift.openedAt,
+    state.shift.isOpen,
+  ]);
 
   // Propagate fatal Firestore permission errors to ErrorBoundary cleanly
   if (syncError) {
@@ -718,21 +803,47 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     }
   }, [employeeAuthenticated, state.permissions, activeRole, notify]);
 
-  const isAdminRole = activeRole === 'admin';
-  const canViewPos = isAdminRole || activePerms.canTakeOrders;
-  const canViewTables = isAdminRole || activePerms.canTakeOrders || activePerms.canCollectPayment;
-  const canViewKitchen = isAdminRole || activePerms.canAccessKds || activeRole === 'mesero';
-  const canViewCash = isAdminRole || activePerms.canCollectPayment || activePerms.canCashShiftCut;
-  const canViewHistory =
-    isAdminRole || activePerms.canCollectPayment || activePerms.canTakeOrders || activePerms.canViewReports;
-  const canViewInventory = isAdminRole || activePerms.canEditCatalog || activePerms.canAccessKds || activePerms.canCollectPayment;
-  const canViewReports = isAdminRole || activePerms.canViewReports;
-  const canViewAdmin = isAdminRole;
+  const roleCaps = useMemo(
+    () => resolvePosRoleCapabilities(activeRole, activePerms),
+    [activeRole, activePerms]
+  );
 
-  const canApplyDiscount = isAdminRole || activePerms.canApplyDiscount;
-  const canCancelOrders = isAdminRole || activePerms.canCancelOrders;
-  const canCollectPayment = isAdminRole || activePerms.canCollectPayment;
-  const canCashCut = isAdminRole || activePerms.canCashShiftCut;
+  const {
+    isAdminRole,
+    canViewPos,
+    canViewTables,
+    canViewKitchen,
+    canViewCash,
+    canViewHistory,
+    canViewInventory,
+    canViewReports,
+    canViewAdmin,
+    canQuickStock,
+    canViewFinancials,
+    canManageDigitalOrders,
+    canApplyDiscount,
+    canCancelOrders,
+    canCollectPayment,
+    canCashCut,
+  } = roleCaps;
+
+  // Subscribe to incoming customer orders from the digital menu (hidden/disabled for cocina-only sessions)
+  useEffect(() => {
+    if (employeeAuthenticated && !canManageDigitalOrders) {
+      setDigitalMenuOrders([]);
+      return;
+    }
+    if (!authReady || !firebaseUserUid || !workspaceAuthorized || cloudBooting) {
+      return;
+    }
+    const unsub = subscribeDigitalMenuOrders(
+      (orders) => setDigitalMenuOrders(orders),
+      (err) => {
+        console.warn('Digital menu orders listener notice:', err.message);
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUserUid, workspaceAuthorized, cloudBooting, employeeAuthenticated, canManageDigitalOrders]);
 
   // Domain Hooks: Order Lifecycle & Inventory Management
   const {
@@ -818,6 +929,22 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     setItemNoteValue,
     setActivePreCheckOrder,
   });
+
+  // Protect active Comandero carts, unsaved edits, or pending offline syncs from SW auto-reloads
+  useEffect(() => {
+    setActiveOrderDraftState({
+      hasActiveCart: cart.length > 0,
+      hasUnsavedChanges: hasUnsavedOrderChanges,
+      queuedOpsCount: pendingQueueCount,
+    });
+    return () => {
+      setActiveOrderDraftState({
+        hasActiveCart: false,
+        hasUnsavedChanges: false,
+        queuedOpsCount: 0,
+      });
+    };
+  }, [cart.length, hasUnsavedOrderChanges, pendingQueueCount]);
 
   const {
     status: firestoreSyncStatus,
@@ -1449,16 +1576,16 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       salesNextCursorRef.current = page.nextCursor;
       setHasMoreSales(page.hasMore);
       if (page.items.length > 0) {
-        olderSalesRef.current = mergePaginatedRecords(
-          olderSalesRef.current,
-          page.items,
-          (s) => s.id
-        );
-        setState((prev) => {
-          const merged = mergePaginatedRecords(prev.sales, page.items, (s) => s.id);
-          merged.sort((a, b) => a.paidAt.localeCompare(b.paidAt));
-          return { ...prev, sales: merged };
-        });
+        olderSalesRef.current = mergeAndSortSales(olderSalesRef.current, page.items);
+        setState((prev) => ({
+          ...prev,
+          sales: mergeAndSortSales(
+            prev.sales,
+            olderSalesRef.current,
+            workspaceSalesRef.current,
+            shiftWindowSalesRef.current
+          ),
+        }));
       }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'No se pudieron cargar ventas anteriores.');
@@ -1467,36 +1594,99 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     }
   }, [hasMoreSales, loadingMoreSales, notify]);
 
+  const ensureSalesHistoryDays = useCallback(
+    async (requestedDays: number) => {
+      const safeDays = Math.max(1, Math.floor(requestedDays));
+      const activeUser = firebaseUserRef.current;
+      if (
+        !activeUser ||
+        !firebaseUserUid ||
+        !workspaceAuthorized ||
+        !posAccessAllowed ||
+        cloudBooting
+      ) {
+        return;
+      }
+
+      if (
+        loadedHistoryDaysRef.current >= safeDays &&
+        historyCoverageCompleteRef.current
+      ) {
+        return;
+      }
+
+      if (
+        historyFetchPromiseRef.current &&
+        historyFetchPromiseRef.current.days >= safeDays
+      ) {
+        return historyFetchPromiseRef.current.promise;
+      }
+
+      let task: Promise<void> | undefined;
+      task = (async () => {
+        setSalesHistoryState((prev) => ({
+          ...prev,
+          loading: true,
+          requestedDays: Math.max(prev.requestedDays, safeDays),
+          error: null,
+        }));
+        try {
+          const cutoffIso = computeHistoryCutoffIso(safeDays);
+          const result = await fetchSalesHistorySince(activeUser, cutoffIso, {
+            pageSize: 200,
+            maxPages: 10,
+          });
+          olderSalesRef.current = mergeAndSortSales(olderSalesRef.current, result.items);
+          loadedHistoryDaysRef.current = Math.max(loadedHistoryDaysRef.current, safeDays);
+          historyCoverageCompleteRef.current = result.complete;
+          setState((prev) => ({
+            ...prev,
+            sales: mergeAndSortSales(
+              olderSalesRef.current,
+              workspaceSalesRef.current,
+              shiftWindowSalesRef.current
+            ),
+          }));
+          setSalesHistoryState({
+            loading: false,
+            requestedDays: safeDays,
+            loadedDays: loadedHistoryDaysRef.current,
+            complete: result.complete,
+            error: result.fallbackUsed
+              ? 'Índice de historial pendiente en Firestore; mostrando hasta 250 cobros recientes.'
+              : null,
+          });
+        } catch (err) {
+          setSalesHistoryState((prev) => ({
+            ...prev,
+            loading: false,
+            requestedDays: Math.max(prev.requestedDays, safeDays),
+            complete: false,
+            error:
+              err instanceof Error
+                ? err.message
+                : 'No se pudo cargar el historial de ventas desde Firestore.',
+          }));
+        } finally {
+          if (task && historyFetchPromiseRef.current?.promise === task) {
+            historyFetchPromiseRef.current = null;
+          }
+        }
+      })();
+
+      historyFetchPromiseRef.current = { days: safeDays, promise: task };
+      return task;
+    },
+    [cloudBooting, firebaseUserUid, posAccessAllowed, workspaceAuthorized]
+  );
+
   // Redirect if current active employee role does not allow active view
   useEffect(() => {
-    const allowedMap: Record<PosViewRoute, boolean> = {
-      dashboard: true,
-      pos: canViewPos,
-      tables: canViewTables,
-      kitchen: canViewKitchen,
-      cash: canViewCash,
-      history: canViewHistory,
-      inventory: canViewInventory,
-      reports: canViewReports,
-      admin: canViewAdmin,
-    };
+    const allowedMap = getAllowedViewsMap(roleCaps);
     if (employeeAuthenticated && !allowedMap[view]) {
       setView(defaultViewForRole(activeRole, activePerms));
     }
-  }, [
-    employeeAuthenticated,
-    view,
-    activeRole,
-    activePerms,
-    canViewPos,
-    canViewTables,
-    canViewKitchen,
-    canViewCash,
-    canViewHistory,
-    canViewInventory,
-    canViewReports,
-    canViewAdmin,
-  ]);
+  }, [employeeAuthenticated, view, activeRole, activePerms, roleCaps]);
 
   const prepCatalogModifiers = useMemo(
     () => modifiers.filter((m) => m.priceCents === 0),
@@ -2100,7 +2290,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             Iniciaste sesión como <strong className="text-white">{firebaseUser.email}</strong>, pero este correo aún no está autorizado en la terminal de Barbachu.
           </p>
           <p className="text-xs text-[#e8d090]">
-            Solicita al administrador (<strong>{BOOTSTRAPPED_ADMIN_EMAIL}</strong>) agregar tu correo en <i>Administración → Gestión de Empleados</i>.
+            Solicita al administrador{BOOTSTRAPPED_ADMIN_EMAIL ? (<> (<strong>{BOOTSTRAPPED_ADMIN_EMAIL}</strong>)</>) : null} agregar tu correo en <i>Administración → Gestión de Empleados</i>.
           </p>
           <div className="space-y-2.5 pt-2">
             <button
@@ -2151,7 +2341,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             </p>
           )}
           <p className="text-xs text-[#e8d090]">
-            Solicita al administrador (<strong>{BOOTSTRAPPED_ADMIN_EMAIL}</strong>) habilitar <i>acceso-pos</i> para tu rol en <i>Administración → Matriz de Permisos</i>.
+            Solicita al administrador{BOOTSTRAPPED_ADMIN_EMAIL ? (<> (<strong>{BOOTSTRAPPED_ADMIN_EMAIL}</strong>)</>) : null} habilitar <i>acceso-pos</i> para tu rol en <i>Administración → Matriz de Permisos</i>.
           </p>
           <div className="space-y-2.5 pt-2">
             <button
@@ -2262,6 +2452,20 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 {lowStockItems.length > 0 && (
                   <span className="ml-auto px-2 py-0.5 rounded-full text-xs bg-[#e05252] text-white font-bold tabular-nums" title={`${lowStockItems.length} insumos con stock bajo`}>
                     {lowStockItems.length}
+                  </span>
+                )}
+              </button>
+            )}
+            {canQuickStock && (
+              <button
+                type="button"
+                className="pos-nav-btn text-[#e8d090] bg-[#c8a84b]/10 border border-[#c8a84b]/30"
+                onClick={() => setShowQuickStockModal(true)}
+              >
+                <Zap className="w-4 h-4 shrink-0" /> Control Rápido Stock
+                {soldOutCount > 0 && (
+                  <span className="ml-auto px-2 py-0.5 rounded-full text-xs bg-red-500 text-white font-bold tabular-nums" title={`${soldOutCount} productos agotados`}>
+                    {soldOutCount}
                   </span>
                 )}
               </button>
@@ -2387,7 +2591,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               inFlightLabels={firestoreInFlightLabels}
               onOpenDetails={() => setIsDeviceModalOpen(true)}
             />
-            {digitalMenuOrders.length > 0 && (
+            {canManageDigitalOrders && digitalMenuOrders.length > 0 && (
               <button
                 type="button"
                 onClick={() => setIsMenuOrdersModalOpen(true)}
@@ -2453,7 +2657,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           {secondaryInstanceBanner && (
             <div className="mb-4">{secondaryInstanceBanner}</div>
           )}
-          {digitalMenuOrders.length > 0 && (
+          {canManageDigitalOrders && digitalMenuOrders.length > 0 && (
             <div className="mb-4 p-4 rounded-2xl bg-gradient-to-r from-[#c8a84b]/25 via-[#1e222b] to-[#16191f] border border-[#c8a84b]/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-[#c8a84b]/20 text-[#e8d090] flex items-center justify-center shrink-0">
@@ -2528,47 +2732,49 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 </div>
               </div>
 
-              {/* Daily Sales Summary Card based on Firestore documents */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums">
-                <div className="p-5 ios-glass-card space-y-2 border-[#25d366]/25">
-                  <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
-                    <span>Ventas Totales de Hoy</span>
-                    <DollarSign className="w-4 h-4 text-[#25d366]" />
+              {/* Daily Sales Summary Card (hidden for non-financial roles like mesero/cocina) */}
+              {canViewFinancials && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums">
+                  <div className="p-5 ios-glass-card space-y-2 border-[#25d366]/25">
+                    <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
+                      <span>Ventas Totales de Hoy</span>
+                      <DollarSign className="w-4 h-4 text-[#25d366]" />
+                    </div>
+                    <div className="font-serif font-bold text-3xl text-white">
+                      {formatMoney(todaySalesCents)}
+                    </div>
+                    <div className="text-xs text-[#25d366] font-semibold">
+                      {isOnline ? 'En vivo desde Firestore' : 'Caché local offline'} · {todaySalesCount} tickets pagados
+                    </div>
                   </div>
-                  <div className="font-serif font-bold text-3xl text-white">
-                    {formatMoney(todaySalesCents)}
-                  </div>
-                  <div className="text-xs text-[#25d366] font-semibold">
-                    {isOnline ? 'En vivo desde Firestore' : 'Caché local offline'} · {todaySalesCount} tickets pagados
-                  </div>
-                </div>
 
-                <div className="p-5 ios-glass-card space-y-2 border-[#c8a84b]/25">
-                  <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
-                    <span>Comandas Registradas Hoy</span>
-                    <Receipt className="w-4 h-4 text-[#c8a84b]" />
+                  <div className="p-5 ios-glass-card space-y-2 border-[#c8a84b]/25">
+                    <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
+                      <span>Comandas Registradas Hoy</span>
+                      <Receipt className="w-4 h-4 text-[#c8a84b]" />
+                    </div>
+                    <div className="font-serif font-bold text-3xl text-white">
+                      {todayOrdersCount}
+                    </div>
+                    <div className="text-xs text-[#e8d090] font-semibold">
+                      Total de cuentas procesadas en la jornada
+                    </div>
                   </div>
-                  <div className="font-serif font-bold text-3xl text-white">
-                    {todayOrdersCount}
-                  </div>
-                  <div className="text-xs text-[#e8d090] font-semibold">
-                    Total de cuentas procesadas en la jornada
-                  </div>
-                </div>
 
-                <div className="p-5 ios-glass-card space-y-2 border-white/15">
-                  <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
-                    <span>Turno Actual de Caja</span>
-                    <Clock className="w-4 h-4 text-[#e8d090]" />
-                  </div>
-                  <div className="font-serif font-bold text-3xl text-white">
-                    {state.shift.isOpen ? formatMoney(state.shift.expectedCashCents) : 'Turno Cerrado'}
-                  </div>
-                  <div className="text-xs text-[#eed889] font-semibold">
-                    {state.shift.isOpen ? 'Efectivo esperado en caja' : 'Sin turno abierto'}
+                  <div className="p-5 ios-glass-card space-y-2 border-white/15">
+                    <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
+                      <span>Turno Actual de Caja</span>
+                      <Clock className="w-4 h-4 text-[#e8d090]" />
+                    </div>
+                    <div className="font-serif font-bold text-3xl text-white">
+                      {state.shift.isOpen ? formatMoney(state.shift.expectedCashCents) : 'Turno Cerrado'}
+                    </div>
+                    <div className="text-xs text-[#eed889] font-semibold">
+                      {state.shift.isOpen ? 'Efectivo esperado en caja' : 'Sin turno abierto'}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
 
               {/* Critical Inventory Alert Banner if low stock exists */}
               {canViewInventory && lowStockItems.length > 0 && (
@@ -2611,18 +2817,18 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               )}
 
               {/* Stat Cards */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 tabular-nums">
-                <div className="p-5 ios-glass-card">
-                  <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">Ticket Promedio Hoy</div>
-                  <div className="text-2xl lg:text-3xl font-mono font-bold text-[#e8d090]">
-                    {canViewCash || canViewReports
-                      ? formatMoney(todaySalesCount > 0 ? Math.round(todaySalesCents / todaySalesCount) : 0)
-                      : `${todaySalesCount} cobros`}
+              <div className={`grid grid-cols-2 ${canViewFinancials ? 'md:grid-cols-4' : 'md:grid-cols-3'} gap-4 tabular-nums`}>
+                {canViewFinancials && (
+                  <div className="p-5 ios-glass-card">
+                    <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">Ticket Promedio Hoy</div>
+                    <div className="text-2xl lg:text-3xl font-mono font-bold text-[#e8d090]">
+                      {formatMoney(todaySalesCount > 0 ? Math.round(todaySalesCents / todaySalesCount) : 0)}
+                    </div>
+                    <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1">
+                      {todaySalesCount} cobros hoy
+                    </div>
                   </div>
-                  <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1">
-                    {canViewCash || canViewReports ? `${todaySalesCount} cobros hoy` : 'Resumen de turno'}
-                  </div>
-                </div>
+                )}
                 <div className="p-5 ios-glass-card">
                   <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">Cuentas Abiertas</div>
                   <div className="text-2xl lg:text-3xl font-mono font-bold text-white">{openOrders.length}</div>
@@ -2792,7 +2998,11 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                             </div>
                           </div>
                           <div className="text-right tabular-nums">
-                            <div className="font-mono font-bold text-sm text-[#e8d090]">{formatMoney(order.totalCents)}</div>
+                            {canViewFinancials || canViewPos ? (
+                              <div className="font-mono font-bold text-sm text-[#e8d090]">{formatMoney(order.totalCents)}</div>
+                            ) : (
+                              <div className="font-mono font-bold text-sm text-[#e8d090]">{order.items.reduce((s, i) => s + i.qty, 0)} uds</div>
+                            )}
                             <span className="text-xs font-bold text-[rgba(240,230,211,0.68)] uppercase">{order.status}</span>
                           </div>
                         </button>
@@ -2809,6 +3019,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     <SalesDashboard
                       state={state}
                       isLiveCloud={isOnline && Boolean(firebaseUser)}
+                      historyStatus={salesHistoryState}
+                      onEnsureRangeDays={(days) => void ensureSalesHistoryDays(days)}
                       onOpenReports={() => setView('reports')}
                       onOpenPos={canViewPos ? () => setView('pos') : undefined}
                     />
@@ -2816,18 +3028,23 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 </div>
               )}
 
-              {/* POS Operations Dashboard: Inventory Levels & Sales Trends (Recharts) */}
-              <div className="pt-2">
-                <Suspense fallback={<div className="p-8 text-center text-[#d4af37]">Cargando panel operativo...</div>}>
-                  <PosDashboardPanel
-                    state={state}
-                    canViewInventory={canViewInventory}
-                    canViewPos={canViewPos}
-                    onOpenInventory={() => setView('inventory')}
-                    onOpenPos={() => setView('pos')}
-                  />
-                </Suspense>
-              </div>
+              {/* POS Operations Dashboard: Financial Trends & Inventory Levels (role-scoped) */}
+              {(canViewFinancials || canViewInventory) && (
+                <div className="pt-2">
+                  <Suspense fallback={<div className="p-8 text-center text-[#d4af37]">Cargando panel operativo...</div>}>
+                    <PosDashboardPanel
+                      state={state}
+                      canViewInventory={canViewInventory}
+                      canViewFinancials={canViewFinancials}
+                      canViewPos={canViewPos}
+                      historyStatus={salesHistoryState}
+                      onEnsureRangeDays={(days) => void ensureSalesHistoryDays(days)}
+                      onOpenInventory={() => setView('inventory')}
+                      onOpenPos={() => setView('pos')}
+                    />
+                  </Suspense>
+                </div>
+              )}
             </div>
           )}
 
@@ -3569,7 +3786,11 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           {/* VIEW 7: REPORTS & PERFORMANCE ANALYTICS WITH RECHARTS */}
           {view === 'reports' && (
             <Suspense fallback={<div className="p-8 text-center text-[#d4af37]">Cargando reportes...</div>}>
-              <PosAnalyticsDashboard state={state} />
+              <PosAnalyticsDashboard
+                state={state}
+                historyStatus={salesHistoryState}
+                onEnsureRangeDays={(days) => void ensureSalesHistoryDays(days)}
+              />
             </Suspense>
           )}
 
@@ -4576,7 +4797,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       />
 
       {/* Incoming Digital Menu Orders Modal */}
-      {isMenuOrdersModalOpen && (
+      {canManageDigitalOrders && isMenuOrdersModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
@@ -5276,6 +5497,19 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
         <div className="fixed top-[calc(12px+env(safe-area-inset-top,0px))] inset-x-3 z-[70] max-w-4xl mx-auto pointer-events-auto">
           {secondaryInstanceBanner}
         </div>
+      )}
+
+      {canQuickStock && (
+        <QuickStockControlModal
+          isOpen={showQuickStockModal}
+          onClose={() => setShowQuickStockModal(false)}
+          state={state}
+          setState={setState}
+          firebaseUser={firebaseUser}
+          authorizedEmails={authorizedEmails}
+          workspaceOwnerUid={workspaceOwnerUid}
+          notify={(msg, variant) => notify(msg, variant)}
+        />
       )}
 
       {/* Non-intrusive Animated Toast Notification */}

@@ -106,9 +106,7 @@ function buildOrderNotificationOptions(rawPayload) {
 }
 
 self.addEventListener('install', () => {
-  if (typeof self.skipWaiting === 'function') {
-    void self.skipWaiting();
-  }
+  // Controlled activation: wait for explicit SKIP_WAITING so active orders are never lost.
 });
 
 self.addEventListener('activate', (event) => {

@@ -2,7 +2,16 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
-import { initNativeAndroidBridge } from './lib/capacitorBridge';
+import { initNativeAndroidBridge, isNativeCapacitorApp } from './lib/capacitorBridge';
+import {
+  getActiveOrderDraftState,
+  isSwReloadApproved,
+  markSwReloadApproved,
+  registerPendingSwUpdate,
+  shouldDeferSwReload,
+} from './utils/swUpdate';
+
+void initNativeAndroidBridge();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -14,8 +23,6 @@ ReactDOM.createRoot(rootElement).render(
     <App />
   </React.StrictMode>
 );
-
-void initNativeAndroidBridge();
 
 const SW_VERSION_STORAGE_KEY = 'barbachu.pos.sw_version.v1';
 const SW_RELOAD_GUARD_KEY = 'barbachu.pos.sw_reloaded_ver.v1';
@@ -50,8 +57,13 @@ async function cleanupObsoleteServiceWorkerRegistrations(
         if (isObsoleteScript) {
           await reg.unregister();
         } else if (versionChanged && reg.waiting) {
-          reg.waiting.postMessage({ type: 'CLEANUP_OLD_SW_CACHES' });
-          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          if (!shouldDeferSwReload(getActiveOrderDraftState())) {
+            markSwReloadApproved();
+            reg.waiting.postMessage({ type: 'CLEANUP_OLD_SW_CACHES' });
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          } else {
+            registerPendingSwUpdate(reg, reg.waiting);
+          }
         }
       })
     );
@@ -76,7 +88,7 @@ async function cleanupObsoleteServiceWorkerRegistrations(
 }
 
 async function registerServiceWorker() {
-  if (!('serviceWorker' in navigator)) return;
+  if (!('serviceWorker' in navigator) || isNativeCapacitorApp()) return;
 
   const swUrl = '/sw.js';
   const currentVersion = getCurrentAppSwVersion();
@@ -115,6 +127,9 @@ async function registerServiceWorker() {
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadControllerBeforeReg || reloadTriggered) return;
+      if (!isSwReloadApproved()) {
+        return;
+      }
       try {
         if (window.sessionStorage.getItem(SW_RELOAD_GUARD_KEY) === currentVersion) {
           return;
@@ -134,7 +149,7 @@ async function registerServiceWorker() {
 
     if (reg.waiting) {
       reg.waiting.postMessage({ type: 'CLEANUP_OLD_SW_CACHES' });
-      reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      registerPendingSwUpdate(reg, reg.waiting);
     }
 
     reg.addEventListener('updatefound', () => {
@@ -143,7 +158,7 @@ async function registerServiceWorker() {
       newWorker.addEventListener('statechange', () => {
         if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
           newWorker.postMessage({ type: 'CLEANUP_OLD_SW_CACHES' });
-          newWorker.postMessage({ type: 'SKIP_WAITING' });
+          registerPendingSwUpdate(reg, newWorker);
         }
       });
     });

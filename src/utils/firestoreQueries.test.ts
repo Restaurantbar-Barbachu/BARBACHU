@@ -22,7 +22,7 @@ test('normalizePageSize clamps limits safely between 1 and 250', () => {
 });
 
 test('buildActiveOrdersQuerySpec restricts to unpaid active orders and bounded limit', () => {
-  const adminSpec = buildActiveOrdersQuerySpec('maurocazqiez013@gmail.com', true);
+  const adminSpec = buildActiveOrdersQuerySpec('admin@barbachu.example', true);
   assert.equal(adminSpec.collectionName, 'orders');
   assert.deepEqual(adminSpec.filters, [{ field: 'paid', op: '==', value: false }]);
   assert.equal(adminSpec.limitCount, WORKSPACE_PAGE_LIMITS.orders);
