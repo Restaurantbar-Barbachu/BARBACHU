@@ -71,10 +71,9 @@ import {
   DEFAULT_CONFIG,
   DEFAULT_PERMISSIONS,
   DEFAULT_USERS,
-  createInitialInventory,
+  loadInitialInventoryAsync,
   createInitialShift,
 } from '../storage';
-import { SOFT_PRODUCTS } from '../data/softRestaurantCatalog';
 import { classifyProductStation } from '../core';
 import { hashPin, isValidFourDigitPin, isWeakDefaultPin, verifyPinSecret } from '../utils/pinSecurity';
 import { normalizeModifierScope } from '../utils/modifiers';
@@ -746,9 +745,10 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
       };
     }
 
-    // Seed 199 products in bounded batch if empty
+    // Seed 199 products in bounded batch if empty (loaded dynamically)
     const existingProducts = await getDocs(query(collection(db, 'products'), limit(1)));
     if (existingProducts.empty) {
+      const { SOFT_PRODUCTS } = await import('../data/softRestaurantCatalog');
       const batch = writeBatch(db);
       for (const p of SOFT_PRODUCTS) {
         const prodId = sanitizeFirestoreId(p.key, 'prod');
@@ -770,7 +770,7 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
 
     // Seed 121 inventory ingredients + initial staff + initial shift + init audit
     const invBatch = writeBatch(db);
-    const initialInv = createInitialInventory();
+    const initialInv = await loadInitialInventoryAsync();
     for (const item of Object.values(initialInv)) {
       const docId = sanitizeFirestoreId(String(item.clave), 'inv');
       invBatch.set(doc(db, 'inventory', docId), {
@@ -987,7 +987,6 @@ export function subscribePosWorkspace(
   unsubs.push(
     onSnapshot(
       query(collection(db, 'products'), orderBy('name', 'asc'), limit(WORKSPACE_PAGE_LIMITS.products)),
-      { includeMetadataChanges: true },
       (snap) => {
         trackQuerySnapMeta('products', snap);
         if (snap.empty) return;
@@ -1057,13 +1056,25 @@ export function subscribePosWorkspace(
     )
   );
 
-  // 4. Sales (paginated recent page with limit + cursor metadata)
+  // 4. Sales (limited to current day/shift; historical sales loaded on demand via fsFetchSalesPage)
   let fallbackSalesUnsub: (() => void) | null = null;
+  const shiftDayStart = new Date();
+  shiftDayStart.setHours(0, 0, 0, 0);
+  const shiftSalesConstraints: QueryConstraint[] = [];
+  if (!isBootstrapAdmin) {
+    shiftSalesConstraints.push(where('authorizedEmails', 'array-contains', email));
+  }
+  shiftSalesConstraints.push(
+    where('paidAt', '>=', Timestamp.fromDate(shiftDayStart)),
+    orderBy('paidAt', 'desc'),
+    limit(WORKSPACE_PAGE_LIMITS.sales)
+  );
+  const currentShiftSalesQuery = query(collection(db, 'sales'), ...shiftSalesConstraints);
+
   const handleSalesSnap = (snap: {
     metadata: { fromCache: boolean };
     docs: QueryDocumentSnapshot<DocumentData>[];
   }) => {
-    trackQuerySnapMeta('sales', snap);
     const sales = snap.docs.map(mapSaleDoc);
     const lastDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
     const hasMore = snap.docs.length >= WORKSPACE_PAGE_LIMITS.sales;
@@ -1072,14 +1083,12 @@ export function subscribePosWorkspace(
   };
   unsubs.push(
     onSnapshot(
-      scopedQuery('sales', 'paidAt', WORKSPACE_PAGE_LIMITS.sales),
-      { includeMetadataChanges: true },
+      currentShiftSalesQuery,
       handleSalesSnap,
       (err) => {
         if (isMissingIndexError(err) && !disposed && !fallbackSalesUnsub) {
           fallbackSalesUnsub = onSnapshot(
             scopedQuery('sales', undefined, WORKSPACE_PAGE_LIMITS.sales),
-            { includeMetadataChanges: true },
             handleSalesSnap,
             reportWarn('sales')
           );
@@ -1172,7 +1181,6 @@ export function subscribePosWorkspace(
     if (disposed || fallbackInvUnsub) return;
     fallbackInvUnsub = onSnapshot(
       scopedQuery('inventory', undefined, WORKSPACE_PAGE_LIMITS.inventory),
-      { includeMetadataChanges: true },
       (snap) => {
         trackQuerySnapMeta('inventory', snap);
         if (snap.empty) return;
@@ -1204,7 +1212,6 @@ export function subscribePosWorkspace(
   unsubs.push(
     onSnapshot(
       scopedQuery('inventory', 'clave', WORKSPACE_PAGE_LIMITS.inventory, 'asc'),
-      { includeMetadataChanges: true },
       (snap) => {
         trackQuerySnapMeta('inventory', snap);
         if (snap.empty) return;
@@ -1239,43 +1246,10 @@ export function subscribePosWorkspace(
     )
   );
 
-  // 7. Inventory Movements (bounded limit)
-  let fallbackMovUnsub: (() => void) | null = null;
-  const handleMovementsSnap = (snap: {
-    metadata: { fromCache: boolean };
-    docs: QueryDocumentSnapshot<DocumentData>[];
-  }) => {
-    trackQuerySnapMeta('inventory_movements', snap);
-    const list = snap.docs.map(mapMovementDoc);
-    list.sort((a, b) => a.at.localeCompare(b.at));
-    callbacks.onMovements(list);
-  };
-  unsubs.push(
-    onSnapshot(
-      scopedQuery('inventory_movements', 'at', WORKSPACE_PAGE_LIMITS.inventoryMovements),
-      { includeMetadataChanges: true },
-      handleMovementsSnap,
-      (err) => {
-        if (isMissingIndexError(err) && !disposed && !fallbackMovUnsub) {
-          fallbackMovUnsub = onSnapshot(
-            scopedQuery('inventory_movements', undefined, WORKSPACE_PAGE_LIMITS.inventoryMovements),
-            { includeMetadataChanges: true },
-            handleMovementsSnap,
-            reportWarn('inventory_movements')
-          );
-          unsubs.push(fallbackMovUnsub);
-          return;
-        }
-        reportWarn('inventory_movements')(err);
-      }
-    )
-  );
-
   // 8. Staff Users (bounded limit)
   unsubs.push(
     onSnapshot(
       scopedQuery('staff_users', undefined, WORKSPACE_PAGE_LIMITS.staffUsers),
-      { includeMetadataChanges: true },
       (snap) => {
         trackQuerySnapMeta('staff_users', snap);
         if (snap.empty) return;
@@ -1301,80 +1275,10 @@ export function subscribePosWorkspace(
     )
   );
 
-  // 9. Staff Clock (bounded limit)
-  let fallbackClockUnsub: (() => void) | null = null;
-  const handleClockSnap = (snap: {
-    metadata: { fromCache: boolean };
-    docs: QueryDocumentSnapshot<DocumentData>[];
-  }) => {
-    trackQuerySnapMeta('staff_clock', snap);
-    const list: TimeClockRecord[] = snap.docs.map((d) => {
-      const x = d.data();
-      return {
-        id: String(x.id || d.id),
-        userId: String(x.userId || ''),
-        userName: String(x.userName || ''),
-        role: String(x.role || 'mesero'),
-        clockIn: tsToIso(x.clockIn),
-        clockOut: x.clockOut ? tsToIso(x.clockOut) : undefined,
-        status: x.status === 'finalizado' ? 'finalizado' : 'activo',
-      };
-    });
-    list.sort((a, b) => b.clockIn.localeCompare(a.clockIn));
-    callbacks.onClock(list);
-  };
-  unsubs.push(
-    onSnapshot(
-      scopedQuery('staff_clock', 'clockIn', WORKSPACE_PAGE_LIMITS.staffClock),
-      { includeMetadataChanges: true },
-      handleClockSnap,
-      (err) => {
-        if (isMissingIndexError(err) && !disposed && !fallbackClockUnsub) {
-          fallbackClockUnsub = onSnapshot(
-            scopedQuery('staff_clock', undefined, WORKSPACE_PAGE_LIMITS.staffClock),
-            { includeMetadataChanges: true },
-            handleClockSnap,
-            reportWarn('staff_clock')
-          );
-          unsubs.push(fallbackClockUnsub);
-          return;
-        }
-        reportWarn('staff_clock')(err);
-      }
-    )
-  );
 
-  // 10. Audit Logs (bounded limit)
-  let fallbackAuditUnsub: (() => void) | null = null;
-  const handleAuditSnap = (snap: {
-    metadata: { fromCache: boolean };
-    docs: QueryDocumentSnapshot<DocumentData>[];
-  }) => {
-    trackQuerySnapMeta('audit_logs', snap);
-    const list = snap.docs.map(mapAuditDoc);
-    list.sort((a, b) => a.at.localeCompare(b.at));
-    callbacks.onAudit(list);
-  };
-  unsubs.push(
-    onSnapshot(
-      scopedQuery('audit_logs', 'at', WORKSPACE_PAGE_LIMITS.auditLogs),
-      { includeMetadataChanges: true },
-      handleAuditSnap,
-      (err) => {
-        if (isMissingIndexError(err) && !disposed && !fallbackAuditUnsub) {
-          fallbackAuditUnsub = onSnapshot(
-            scopedQuery('audit_logs', undefined, WORKSPACE_PAGE_LIMITS.auditLogs),
-            { includeMetadataChanges: true },
-            handleAuditSnap,
-            reportWarn('audit_logs')
-          );
-          unsubs.push(fallbackAuditUnsub);
-          return;
-        }
-        reportWarn('audit_logs')(err);
-      }
-    )
-  );
+  // 7. Inventory Movements, Staff Clock & Audit Logs are loaded on demand via
+  // fsFetchInventoryMovementsPage, fsFetchStaffClockPage, and fsFetchAuditLogsPage
+  // to avoid permanent listeners on non-admin/non-history terminals.
 
   return () => {
     disposed = true;
@@ -1757,6 +1661,50 @@ export async function fsFetchAuditLogsPage(
       }
     }
     handleFirestoreError(error, OperationType.LIST, 'audit_logs');
+    return { items: [], nextCursor: null, hasMore: false };
+  }
+}
+
+export async function fsFetchStaffClockPage(
+  user: User,
+  options?: { cursor?: QueryDocumentSnapshot<DocumentData> | null; pageSize?: number }
+): Promise<PaginatedResult<TimeClockRecord>> {
+  const email = (user.email || '').toLowerCase();
+  const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const pageSize = normalizePageSize(options?.pageSize, 50);
+  const spec = buildPaginatedCollectionQuerySpec('staff_clock', email, isBootstrapAdmin, 'clockIn', 'desc', pageSize);
+  const mapClockDoc = (d: QueryDocumentSnapshot<DocumentData>): TimeClockRecord => {
+    const x = d.data();
+    return {
+      id: String(x.id || d.id),
+      userId: String(x.userId || ''),
+      userName: String(x.userName || ''),
+      role: String(x.role || 'mesero'),
+      clockIn: tsToIso(x.clockIn),
+      clockOut: x.clockOut ? tsToIso(x.clockOut) : undefined,
+      status: x.status === 'finalizado' ? 'finalizado' : 'activo',
+    };
+  };
+  try {
+    const snap = await getDocs(buildFirestoreQueryFromSpec(spec, options?.cursor || null));
+    const items = snap.docs.map(mapClockDoc);
+    const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+    return { items, nextCursor, hasMore: snap.docs.length >= pageSize };
+  } catch (error) {
+    if (isMissingIndexError(error) && !options?.cursor) {
+      try {
+        const fallbackQ = isBootstrapAdmin
+          ? query(collection(db, 'staff_clock'), limit(pageSize))
+          : query(collection(db, 'staff_clock'), where('authorizedEmails', 'array-contains', email), limit(pageSize));
+        const fallbackSnap = await getDocs(fallbackQ);
+        const items = fallbackSnap.docs.map(mapClockDoc).sort((a, b) => b.clockIn.localeCompare(a.clockIn));
+        return { items, nextCursor: null, hasMore: false };
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, 'staff_clock');
+        return { items: [], nextCursor: null, hasMore: false };
+      }
+    }
+    handleFirestoreError(error, OperationType.LIST, 'staff_clock');
     return { items: [], nextCursor: null, hasMore: false };
   }
 }

@@ -53,3 +53,15 @@ Thumbs.db
 
 # Misc
 *.tgz
+
+# Barbachu: lockfile único (npm) y archivos generados / sin uso
+bun.lock
+app-debug.apk
+*.apk
+public/public/
+public/assets/aistudio/
+android/app/src/main/assets/public/
+.aistudio/
+firebase-blueprint.json
+metadata.json
+firebase-applet-config.json

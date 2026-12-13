@@ -15,7 +15,6 @@ import {
   ChefHat,
   Clock,
   Cloud,
-  Copy,
   DollarSign,
   Edit3,
   FileText,
@@ -26,7 +25,6 @@ import {
   LogOut,
   Menu,
   Merge,
-  Minus,
   Package,
   Plus,
   Printer,
@@ -37,7 +35,6 @@ import {
   Server,
   Settings,
   ShoppingBag,
-  SlidersHorizontal,
   Sparkles,
   Tag,
   Trash2,
@@ -81,8 +78,6 @@ import { FirestoreSyncIndicator } from './FirestoreSyncIndicator';
 import { FirestoreHealthBanner } from './FirestoreHealthBanner';
 import { PushNotificationsModal } from './PushNotificationsModal';
 import { PWAInstallButton } from './PwaControls';
-import { QuickStockControlModal } from './QuickStockControlModal';
-import { SwipeToDeleteRow } from './SwipeToDeleteRow';
 import { useOnlineStatus } from '../hooks/usePwaStatus';
 import { useFirestoreSyncStatus } from '../hooks/useFirestoreSyncStatus';
 import { useFirestoreHealth } from '../hooks/useFirestoreHealth';
@@ -94,9 +89,22 @@ import {
 } from '../hooks/useModifiers';
 import { useOrderManager } from '../hooks/useOrderManager';
 import { useInventory } from '../hooks/useInventory';
-import { TableMap } from './TableMap';
-import { KitchenView } from './KitchenView';
-import { CashierView } from './CashierView';
+const TableMap = lazyWithRetry(
+  () => import('./TableMap').then((m) => ({ default: m.TableMap })),
+  'TableMap'
+);
+const KitchenView = lazyWithRetry(
+  () => import('./KitchenView').then((m) => ({ default: m.KitchenView })),
+  'KitchenView'
+);
+const CashierView = lazyWithRetry(
+  () => import('./CashierView').then((m) => ({ default: m.CashierView })),
+  'CashierView'
+);
+import { PosHeaderClock, PosElapsedTime } from './pos/PosClock';
+import { PosProductCard } from './pos/PosProductCard';
+import { PosTicketItemRow } from './pos/PosTicketItemRow';
+import { PosReasonModal, PosPromptModal, PosManualItemModal } from './pos/PosActionModals';
 const PosAnalyticsDashboard = lazyWithRetry(
   () => import('./PosAnalyticsDashboard').then((m) => ({ default: m.PosAnalyticsDashboard })),
   'PosAnalyticsDashboard'
@@ -145,7 +153,9 @@ import {
   subscribeDigitalMenuOrders,
   subscribeFirestoreSyncPulse,
   subscribePosWorkspace,
-  subscribeShiftSalesWindow,
+  fsFetchAuditLogsPage,
+  fsFetchInventoryMovementsPage,
+  fsFetchStaffClockPage,
   subscribeTerminalSessions,
   upsertTerminalHeartbeat,
 } from '../lib/firestoreSync';
@@ -154,14 +164,12 @@ import {
   lineTotalCents,
   locationLabel,
   locationOptions,
-  modifiersTotalCents,
   printPreCheckText,
   printReceiptText,
   serviceName,
   subtotalCents,
   totalCents,
   uid,
-  unitTotalCents,
 } from '../core';
 import {
   DEFAULT_PERMISSIONS,
@@ -170,6 +178,7 @@ import {
   formatMoney,
   getOrCreateDeviceId,
   loadPosState,
+  loadInitialProductsAsync,
   savePosState,
 } from '../storage';
 import { toLocalDateKey } from '../utils/dashboardMetrics';
@@ -210,15 +219,6 @@ import { setActiveOrderDraftState } from '../utils/swUpdate';
 export { useModifiers };
 export type { ModifierOption };
 
-function formatElapsedTime(createdAt: string, nowMs: number): string {
-  const start = new Date(createdAt).getTime();
-  if (!Number.isFinite(start)) return '0m';
-  const mins = Math.max(0, Math.floor((nowMs - start) / 60000));
-  if (mins < 60) return `${mins}m`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return `${h}h ${m}m`;
-}
 
 interface PosViewProps {
   onSwitchToMenu?: () => void;
@@ -294,17 +294,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const [showAllCatalogModifiers, setShowAllCatalogModifiers] = useState<boolean>(false);
   const [confirmDeleteModId, setConfirmDeleteModId] = useState<string | null>(null);
 
-  // Cart Inline Field Editor & Manual Item Modal State
-  const [editingCartItemFieldsId, setEditingCartItemFieldsId] = useState<string | null>(null);
-  const [editLinePrice, setEditLinePrice] = useState<string>('0');
-  const [editLineQty, setEditLineQty] = useState<string>('1');
-  const [editLineStation, setEditLineStation] = useState<'cocina' | 'barra'>('cocina');
+  // Manual Item Modal open flag (form state encapsulated inside PosManualItemModal)
   const [manualItemModalOpen, setManualItemModalOpen] = useState<boolean>(false);
-  const [manualItemName, setManualItemName] = useState<string>('');
-  const [manualItemPrice, setManualItemPrice] = useState<string>('');
-  const [manualItemQty, setManualItemQty] = useState<string>('1');
-  const [manualItemStation, setManualItemStation] = useState<'cocina' | 'barra'>('cocina');
-  const [manualItemNote, setManualItemNote] = useState<string>('');
 
   const {
     modifiers,
@@ -324,9 +315,6 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const [posStationFilter, setPosStationFilter] = useState<'todas' | 'cocina' | 'barra'>('todas');
   const [kitchenStation, setKitchenStation] = useState<'todas' | 'cocina' | 'barra'>('todas');
 
-  // Live Clock for Table Stay Timers
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-
   // Selected order in Cashier View
   const [payOrderId, setPayOrderId] = useState<string>('');
 
@@ -334,9 +322,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const [activeReceiptSale, setActiveReceiptSale] = useState<Sale | null>(null);
   const [activePreCheckOrder, setActivePreCheckOrder] = useState<Order | null>(null);
   const [modalReason, setModalReason] = useState<{ title: string; onConfirm: (reason: string) => void } | null>(null);
-  const [reasonInput, setReasonInput] = useState<string>('');
   const [promptModal, setPromptModal] = useState<{ title: string; label: string; defaultValue?: string; onConfirm: (val: string) => void } | null>(null);
-  const [promptValue, setPromptValue] = useState<string>('');
   const [itemNoteModal, setItemNoteModal] = useState<{ targetId: string; name: string } | null>(null);
   const [itemNoteValue, setItemNoteValue] = useState<string>('');
   const [activeToast, setActiveToast] = useState<OrderToastEvent | null>(null);
@@ -366,11 +352,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     targetView: 'kitchen' | 'pos' | 'menu_orders';
   } | null>(null);
 
-  // 60-second clock tick for table stay timers and topbar time
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 60000);
-    return () => window.clearInterval(id);
-  }, []);
+
 
   // Configurable Auto-Lock Timer
   useEffect(() => {
@@ -593,8 +575,75 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     };
   }, [authReady, firebaseUserUid]);
 
-  // Dedicated shift-anchored sales subscription: starts at open shift's openedAt (never 00:00)
-  // and re-subscribes automatically whenever the active shift changes.
+  // Dynamic fallback if offline / unseeded and products list is still empty
+  useEffect(() => {
+    if (cloudBooting || state.products.length > 0) return;
+    let active = true;
+    void loadInitialProductsAsync().then((fallbackProducts) => {
+      if (!active) return;
+      setState((prev) => (prev.products.length === 0 ? { ...prev, products: fallbackProducts } : prev));
+    });
+    return () => {
+      active = false;
+    };
+  }, [cloudBooting, state.products.length]);
+
+  // On-demand fetch for audit_logs, inventory_movements, and staff_clock when entering secondary views
+  const loadedOnDemandViewsRef = useRef<{ audit: boolean; movements: boolean; clock: boolean }>({
+    audit: false,
+    movements: false,
+    clock: false,
+  });
+
+  useEffect(() => {
+    if (!firebaseUser || !workspaceAuthorized || cloudBooting) return;
+    let active = true;
+
+    if ((view === 'admin' || view === 'history' || view === 'dashboard' || view === 'reports') && !loadedOnDemandViewsRef.current.audit) {
+      loadedOnDemandViewsRef.current.audit = true;
+      void fsFetchAuditLogsPage(firebaseUser, { pageSize: 100 })
+        .then((res) => {
+          if (active && res.items.length > 0) {
+            setState((prev) => ({ ...prev, audit: res.items }));
+          }
+        })
+        .catch(() => {
+          loadedOnDemandViewsRef.current.audit = false;
+        });
+    }
+
+    if ((view === 'admin' || view === 'inventory') && !loadedOnDemandViewsRef.current.movements) {
+      loadedOnDemandViewsRef.current.movements = true;
+      void fsFetchInventoryMovementsPage(firebaseUser, { pageSize: 100 })
+        .then((res) => {
+          if (active && res.items.length > 0) {
+            setState((prev) => ({ ...prev, inventoryMovements: res.items }));
+          }
+        })
+        .catch(() => {
+          loadedOnDemandViewsRef.current.movements = false;
+        });
+    }
+
+    if (view === 'admin' && !loadedOnDemandViewsRef.current.clock) {
+      loadedOnDemandViewsRef.current.clock = true;
+      void fsFetchStaffClockPage(firebaseUser, { pageSize: 100 })
+        .then((res) => {
+          if (active && res.items.length > 0) {
+            setState((prev) => ({ ...prev, staffClock: res.items }));
+          }
+        })
+        .catch(() => {
+          loadedOnDemandViewsRef.current.clock = false;
+        });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [view, firebaseUser, workspaceAuthorized, cloudBooting]);
+
+  // Subscribe to incoming orders submitted by customers from the digital menu
   useEffect(() => {
     const activeUser = firebaseUserRef.current;
     if (
@@ -875,7 +924,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     setView,
     setModalReason,
     setPromptModal,
-    setPromptValue,
+    setPromptValue: () => undefined,
     setItemNoteModal,
     setItemNoteValue,
     setActivePreCheckOrder,
@@ -2099,10 +2148,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
   useDialogA11y(Boolean(activeReceiptSale), () => setActiveReceiptSale(null));
   useDialogA11y(Boolean(activePreCheckOrder), () => setActivePreCheckOrder(null));
-  useDialogA11y(Boolean(modalReason), () => {
-    setModalReason(null);
-    setReasonInput('');
-  });
+  useDialogA11y(Boolean(modalReason), () => setModalReason(null));
   useDialogA11y(Boolean(promptModal), () => setPromptModal(null));
   useDialogA11y(Boolean(itemNoteModal), () => setItemNoteModal(null));
   useDialogA11y(Boolean(moveTableModalOpen && selectedOrder), () => setMoveTableModalOpen(false));
@@ -2562,7 +2608,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <span className="hidden xl:inline-block text-xs font-mono tabular-nums text-[#9da5b4]">
-              {new Date(nowMs).toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+              <PosHeaderClock />
             </span>
             <button
               type="button"
@@ -2948,7 +2994,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               )}
                             </div>
                             <div className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5 tabular-nums">
-                              {order.waiter} · {order.items.reduce((s, i) => s + i.qty, 0)} productos · {formatElapsedTime(order.createdAt, nowMs)}
+                              {order.waiter} · {order.items.reduce((s, i) => s + i.qty, 0)} productos · <PosElapsedTime createdAt={order.createdAt} />
                             </div>
                           </div>
                           <div className="text-right tabular-nums">
@@ -3153,11 +3199,6 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     <button
                       type="button"
                       onClick={() => {
-                        setManualItemName('');
-                        setManualItemPrice('');
-                        setManualItemQty('1');
-                        setManualItemStation('cocina');
-                        setManualItemNote('');
                         setManualItemModalOpen(true);
                       }}
                       className="min-h-[44px] px-4 py-2 rounded-2xl bg-[#c8a84b]/15 hover:bg-[#c8a84b] text-[#e8d090] hover:text-[#0a0a0b] border border-[#c8a84b]/45 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
@@ -3280,78 +3321,16 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         </div>
                       ) : (
                         <div className="pos-product-grid">
-                          {filteredProducts.map((p) => {
-                            const qtyInCart = cartQtyMap.get(p.key) || 0;
-                            return (
-                              <div
-                                key={p.key}
-                                className={`pos-prod-card ${!p.saleEnabled ? 'opacity-45' : ''} ${
-                                  qtyInCart > 0 ? '!border-[#c8a84b] ring-1 ring-[#c8a84b]/40' : ''
-                                }`}
-                              >
-                                <button
-                                  type="button"
-                                  disabled={!p.saleEnabled}
-                                  aria-label={`Agregar ${p.name}`}
-                                  onClick={() => handleAddProduct(p)}
-                                  className="flex-1 w-full text-left flex flex-col min-w-0 cursor-pointer disabled:cursor-not-allowed active:scale-[0.98] transition-transform duration-100 rounded-lg"
-                                >
-                                  <div className="min-w-0 w-full">
-                                    <div className="flex items-center justify-between gap-1.5 min-w-0">
-                                      <span className="prod-key flex-1 min-w-0">
-                                        {p.key} · {p.category}
-                                      </span>
-                                      {qtyInCart > 0 && (
-                                        <span className="text-xs font-mono font-bold text-[#25d366] tabular-nums shrink-0">
-                                          ×{qtyInCart}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div className="prod-name">{p.name}</div>
-                                  </div>
-                                </button>
-                                <div className="mt-auto pt-2 border-t border-white/10 space-y-1.5">
-                                  <div className="flex items-center justify-between gap-1.5 min-w-0">
-                                    <span className="prod-price truncate tabular-nums">
-                                      {p.saleEnabled ? formatMoney(p.priceCents) : 'Sin precio'}
-                                    </span>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      {qtyInCart > 0 && (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleDecrementProductByKey(p.key)}
-                                          aria-label={`Quitar uno de ${p.name}`}
-                                          className="w-8 h-8 rounded-lg bg-[#e05252]/20 hover:bg-[#e05252] text-[#e05252] hover:text-white font-bold flex items-center justify-center transition-colors"
-                                        >
-                                          <Minus className="w-3.5 h-3.5" />
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        disabled={!p.saleEnabled}
-                                        onClick={() => handleAddProduct(p)}
-                                        aria-label={`Sumar uno de ${p.name}`}
-                                        className="w-8 h-8 rounded-lg bg-[#173c34] hover:bg-[#235449] disabled:opacity-40 text-[#25d366] font-bold flex items-center justify-center text-xs transition-colors"
-                                      >
-                                        <Plus className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-                                  </div>
-                                  {p.saleEnabled && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenNewProductModifiers(p)}
-                                      aria-label={`Modificar ${p.name}`}
-                                      title="Agregar con modificadores"
-                                      className="w-full min-h-[34px] px-2 rounded-xl bg-[#c8a84b]/15 hover:bg-[#c8a84b] text-[#e8d090] hover:text-[#0a0a0b] border border-[#c8a84b]/35 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
-                                    >
-                                      <Tag className="w-3 h-3 shrink-0" /> Modificar
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
+                          {filteredProducts.map((p) => (
+                            <PosProductCard
+                              key={p.key}
+                              product={p}
+                              qtyInCart={cartQtyMap.get(p.key) || 0}
+                              onAddProduct={handleAddProduct}
+                              onDecrementByKey={handleDecrementProductByKey}
+                              onOpenModifiers={handleOpenNewProductModifiers}
+                            />
+                          ))}
                         </div>
                       )}
                     </div>
@@ -3524,213 +3503,21 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       </div>
                     ) : (
                       <AnimatePresence initial={false}>
-                        {cart.map((item, idx) => {
-                          const targetId = item.lineId || item.key;
-                          return (
-                            <motion.div
-                              key={item.lineId || `${item.key}-${idx}`}
-                              initial={{ opacity: 0, scale: 0.98 }}
-                              animate={{ opacity: 1, scale: 1 }}
-                              exit={{ opacity: 0, scale: 0.96 }}
-                              transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
-                            >
-                              <SwipeToDeleteRow
-                                itemName={item.name}
-                                onDelete={() => handleCancelItem(targetId)}
-                                disabled={isOrderMutating}
-                                deleteLabel="Eliminar"
-                              >
-                                <div className="p-3 rounded-2xl bg-[#131418] border border-white/10 space-y-2">
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <div className="text-xs font-bold text-white leading-snug">{item.name}</div>
-                                  <div className="text-xs text-[rgba(240,230,211,0.68)] tabular-nums mt-0.5">
-                                    {modifiersTotalCents(item) > 0
-                                      ? `${formatMoney(item.priceCents)} + ${formatMoney(modifiersTotalCents(item))} extras = ${formatMoney(unitTotalCents(item))} c/u`
-                                      : `${formatMoney(item.priceCents)} c/u`}{' '}
-                                    · {(item.station || 'cocina').toUpperCase()}
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateQty(targetId, -1)}
-                                    aria-label={`Restar uno de ${item.name}`}
-                                    className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-white font-bold flex items-center justify-center"
-                                  >
-                                    −
-                                  </button>
-                                  <span className="font-bold text-xs text-white min-w-[20px] text-center tabular-nums">{item.qty}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateQty(targetId, 1)}
-                                    aria-label={`Sumar uno de ${item.name}`}
-                                    className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-white font-bold flex items-center justify-center"
-                                  >
-                                    +
-                                  </button>
-                                </div>
-                              </div>
-
-                              {(item.modifiers || item.modificadores || []).length > 0 && (
-                                <div className="flex flex-wrap gap-1 mt-1">
-                                  {(item.modifiers || item.modificadores || []).map((mod, mi) => (
-                                    <span
-                                      key={`${mod.name}-${mi}`}
-                                      className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-lg bg-[#c8a84b]/15 text-[#e8d090] text-[10px] font-semibold border border-[#c8a84b]/30"
-                                    >
-                                      <span>
-                                        {mod.name} {mod.priceCents > 0 ? `(+${formatMoney(mod.priceCents)})` : ''}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRemoveModifierFromCartItem(targetId, mi)}
-                                        aria-label={`Quitar modificador ${mod.name}`}
-                                        title={`Quitar ${mod.name}`}
-                                        className="w-6 h-6 rounded-full hover:bg-[#e05252]/30 text-[#e8d090] hover:text-white flex items-center justify-center transition-colors"
-                                      >
-                                        <X className="w-3 h-3" />
-                                      </button>
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-
-                              {item.note && (
-                                <div className="text-xs text-[#e8d090] bg-white/[0.04] px-2.5 py-1 rounded-xl">
-                                  Nota: {item.note}
-                                </div>
-                              )}
-
-                              {editingCartItemFieldsId === targetId && (
-                                <div className="p-2.5 rounded-xl bg-[#16191f] border border-[#c8a84b]/40 space-y-2 text-[11px]">
-                                  <div className="grid grid-cols-3 gap-2">
-                                    <div>
-                                      <label className="block text-[rgba(240,230,211,0.68)] mb-0.5 font-semibold">
-                                        Precio ($)
-                                      </label>
-                                      <input
-                                        type="number"
-                                        min="0"
-                                        step="0.5"
-                                        value={editLinePrice}
-                                        onChange={(e) => setEditLinePrice(e.target.value)}
-                                        className="w-full min-h-[34px] px-2 py-1 rounded-lg bg-[#0a0a0b] border border-white/15 text-white font-mono tabular-nums"
-                                      />
-                                    </div>
-                                    <div>
-                                      <label className="block text-[rgba(240,230,211,0.68)] mb-0.5 font-semibold">
-                                        Cantidad
-                                      </label>
-                                      <input
-                                        type="number"
-                                        min="1"
-                                        max="99"
-                                        value={editLineQty}
-                                        onChange={(e) => setEditLineQty(e.target.value)}
-                                        className="w-full min-h-[34px] px-2 py-1 rounded-lg bg-[#0a0a0b] border border-white/15 text-white font-mono tabular-nums"
-                                      />
-                                    </div>
-                                    <div>
-                                      <label className="block text-[rgba(240,230,211,0.68)] mb-0.5 font-semibold">
-                                        Estación
-                                      </label>
-                                      <select
-                                        value={editLineStation}
-                                        onChange={(e) => setEditLineStation(e.target.value as 'cocina' | 'barra')}
-                                        className="w-full min-h-[34px] px-2 py-1 rounded-lg bg-[#0a0a0b] border border-white/15 text-white font-semibold"
-                                      >
-                                        <option value="cocina">Cocina</option>
-                                        <option value="barra">Barra</option>
-                                      </select>
-                                    </div>
-                                  </div>
-                                  <div className="flex justify-end gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingCartItemFieldsId(null)}
-                                      className="min-h-[30px] px-2.5 py-1 rounded-lg bg-white/[0.06] text-white font-semibold"
-                                    >
-                                      Cerrar
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const ok = handleEditCartItemFields(targetId, {
-                                          pricePesos: Number(editLinePrice),
-                                          qty: Number(editLineQty),
-                                          station: editLineStation,
-                                        });
-                                        if (ok) setEditingCartItemFieldsId(null);
-                                      }}
-                                      className="min-h-[30px] px-3 py-1 rounded-lg bg-[#c8a84b] text-[#0a0a0b] font-bold"
-                                    >
-                                      Aplicar
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-
-                              <div className="flex items-center justify-between pt-1.5 border-t border-white/10 text-[11px] gap-1.5">
-                                <div className="flex flex-wrap items-center gap-x-1 gap-y-1 min-w-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenCartItemModifiers(item, idx)}
-                                    title="Modificar extras y preparación"
-                                    className="min-h-[30px] px-1.5 py-1 rounded-lg text-[#c8a84b] hover:bg-[#c8a84b]/10 font-semibold inline-flex items-center gap-1 whitespace-nowrap"
-                                  >
-                                    <SlidersHorizontal className="w-3 h-3" /> Mods
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleEditItemNote(targetId)}
-                                    className="min-h-[30px] px-1.5 py-1 rounded-lg text-[rgba(240,230,211,0.72)] hover:text-[#e8d090] hover:bg-white/[0.05] font-semibold whitespace-nowrap"
-                                  >
-                                    {item.note ? 'Nota' : '+ Nota'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (editingCartItemFieldsId === targetId) {
-                                        setEditingCartItemFieldsId(null);
-                                      } else {
-                                        setEditingCartItemFieldsId(targetId);
-                                        setEditLinePrice(String(item.priceCents / 100));
-                                        setEditLineQty(String(item.qty));
-                                        setEditLineStation(item.station || 'cocina');
-                                      }
-                                    }}
-                                    className="min-h-[30px] px-1.5 py-1 rounded-lg text-[rgba(240,230,211,0.72)] hover:text-white hover:bg-white/[0.05] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
-                                    title="Editar precio, cantidad o estación"
-                                  >
-                                    <Edit3 className="w-3 h-3" /> Editar
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDuplicateCartItem(targetId)}
-                                    aria-label={`Duplicar ${item.name}`}
-                                    className="min-h-[30px] px-1.5 py-1 rounded-lg text-[rgba(240,230,211,0.72)] hover:text-white hover:bg-white/[0.05] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
-                                    title="Duplicar línea en comanda"
-                                  >
-                                    <Copy className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCancelItem(targetId)}
-                                    className="min-h-[30px] px-1.5 py-1 rounded-lg text-[#e05252] hover:bg-[#e05252]/10 font-semibold whitespace-nowrap"
-                                  >
-                                    Cancelar
-                                  </button>
-                                </div>
-                                <span className="font-mono text-xs font-bold text-white tabular-nums shrink-0">
-                                  {formatMoney(lineTotalCents(item))}
-                                </span>
-                              </div>
-                                </div>
-                              </SwipeToDeleteRow>
-                            </motion.div>
-                          );
-                        })}
+                        {cart.map((item, idx) => (
+                          <PosTicketItemRow
+                            key={item.lineId || `${item.key}-${idx}`}
+                            item={item}
+                            index={idx}
+                            isOrderMutating={isOrderMutating}
+                            onCancelItem={handleCancelItem}
+                            onUpdateQty={handleUpdateQty}
+                            onRemoveModifier={handleRemoveModifierFromCartItem}
+                            onEditFields={handleEditCartItemFields}
+                            onOpenModifiers={handleOpenCartItemModifiers}
+                            onEditNote={handleEditItemNote}
+                            onDuplicateItem={handleDuplicateCartItem}
+                          />
+                        ))}
                       </AnimatePresence>
                     )}
                   </div>
@@ -3908,59 +3695,65 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
           {/* VIEW 3: FAST iOS TABLES MAP */}
           {view === 'tables' && (
-            <TableMap
-              openOrders={openOrders}
-              openOrdersByLocation={openOrdersByLocation}
-              totalOccupiedTables={totalOccupiedTables}
-              tableLocations={tableLocations}
-              nowMs={nowMs}
-              canViewPos={canViewPos}
-              canCollectPayment={canCollectPayment}
-              onOpenEmptyLocation={openLocationDraft}
-              onLoadOrder={loadOrderIntoDraft}
-              onAdvanceOrderStatus={handleAdvanceOrderStatus}
-              onOpenPreCheck={handleOpenPreCheck}
-              onGoToCash={handleGoToCash}
-              onNotify={notify}
-            />
+            <Suspense fallback={<div className="p-8 text-center text-xs text-[#c8a84b]">Cargando mapa de mesas...</div>}>
+              <TableMap
+                openOrders={openOrders}
+                openOrdersByLocation={openOrdersByLocation}
+                totalOccupiedTables={totalOccupiedTables}
+                tableLocations={tableLocations}
+                nowMs={Date.now()}
+                canViewPos={canViewPos}
+                canCollectPayment={canCollectPayment}
+                onOpenEmptyLocation={openLocationDraft}
+                onLoadOrder={loadOrderIntoDraft}
+                onAdvanceOrderStatus={handleAdvanceOrderStatus}
+                onOpenPreCheck={handleOpenPreCheck}
+                onGoToCash={handleGoToCash}
+                onNotify={notify}
+              />
+            </Suspense>
           )}
 
           {/* VIEW 4: KITCHEN / KDS */}
           {view === 'kitchen' && (
-            <KitchenView
-              openOrders={openOrders}
-              kitchenStation={kitchenStation}
-              onChangeKitchenStation={setKitchenStation}
-              onAdvanceItemStatus={handleAdvanceItemStatus}
-              onAdvanceOrderStatus={handleAdvanceOrderStatus}
-              onGoToCash={canViewCash ? handleGoToCash : undefined}
-            />
+            <Suspense fallback={<div className="p-8 text-center text-xs text-[#c8a84b]">Cargando KDS cocina...</div>}>
+              <KitchenView
+                openOrders={openOrders}
+                kitchenStation={kitchenStation}
+                onChangeKitchenStation={setKitchenStation}
+                onAdvanceItemStatus={handleAdvanceItemStatus}
+                onAdvanceOrderStatus={handleAdvanceOrderStatus}
+                onGoToCash={handleGoToCash}
+              />
+            </Suspense>
           )}
 
           {/* VIEW 5: CASH & SETTLEMENT */}
           {view === 'cash' && (
-            <CashierView
-              state={state}
-              setState={setState}
-              openOrders={openOrders}
-              payOrderId={payOrderId}
-              setPayOrderId={setPayOrderId}
-              currentOrderId={currentOrderId}
-              onClearActiveDraft={handleClearActiveDraft}
-              canCollectPayment={canCollectPayment}
-              canCashCut={canCashCut}
-              firebaseUser={firebaseUser}
-              authorizedEmails={authorizedEmails}
-              hasMoreSales={hasMoreSales}
-              loadingMoreSales={loadingMoreSales}
-              onLoadMoreSales={() => void handleLoadMoreSales()}
-              onExportSalesCsv={handleExportSalesCsv}
-              onReopenLastSale={handleReopenLastSale}
-              onOpenPreCheck={handleOpenPreCheck}
-              onEditOrder={canViewPos ? loadOrderIntoDraft : undefined}
-              onOpenReceipt={setActiveReceiptSale}
-              onNotify={notify}
-            />
+            <Suspense fallback={<div className="p-8 text-center text-xs text-[#c8a84b]">Cargando módulo de caja...</div>}>
+              <CashierView
+                state={state}
+                setState={setState}
+                openOrders={openOrders}
+                payOrderId={payOrderId}
+                setPayOrderId={setPayOrderId}
+                currentOrderId={currentOrderId}
+                onClearActiveDraft={handleClearActiveDraft}
+                canCollectPayment={canCollectPayment}
+                canCashCut={canCashCut}
+                firebaseUser={firebaseUser}
+                authorizedEmails={authorizedEmails}
+                hasMoreSales={hasMoreSales}
+                loadingMoreSales={loadingMoreSales}
+                onLoadMoreSales={() => void handleLoadMoreSales()}
+                onExportSalesCsv={handleExportSalesCsv}
+                onReopenLastSale={handleReopenLastSale}
+                onOpenPreCheck={handleOpenPreCheck}
+                onEditOrder={canViewPos ? loadOrderIntoDraft : undefined}
+                onOpenReceipt={setActiveReceiptSale}
+                onNotify={notify}
+              />
+            </Suspense>
           )}
 
           {/* VIEW 5B: ORDER HISTORY */}
@@ -4194,97 +3987,15 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
         )}
       </AnimatePresence>
 
-      {/* Reason Modal (Audited cancellation / discount) */}
-      {modalReason && (
-        <div
-          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reason-modal-title"
-        >
-          <div className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left">
-            <h3 id="reason-modal-title" className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">{modalReason.title}</h3>
-            <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">
-              Por trazabilidad y control de auditoría, escribe el motivo justificado de esta acción:
-            </p>
-            <textarea
-              autoFocus
-              rows={3}
-              value={reasonInput}
-              onChange={(e) => setReasonInput(e.target.value)}
-              placeholder="Escribe el motivo aquí..."
-              aria-label="Motivo de la acción"
-              className="w-full px-3.5 py-2.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white text-xs placeholder-[rgba(240,230,211,0.48)] focus:outline-none focus:border-[#c8a84b]"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setModalReason(null);
-                  setReasonInput('');
-                }}
-                className="min-h-[44px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white transition-colors"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={!reasonInput.trim()}
-                onClick={() => {
-                  modalReason.onConfirm(reasonInput.trim());
-                  setModalReason(null);
-                  setReasonInput('');
-                }}
-                className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] disabled:opacity-40 transition-colors"
-              >
-                Confirmar y Registrar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <PosReasonModal
+        modalReason={modalReason}
+        onClose={() => setModalReason(null)}
+      />
 
-      {/* Prompt Modal (Split / Discount) */}
-      {promptModal && (
-        <div
-          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="prompt-modal-title"
-        >
-          <div className="ios-glass-modal max-w-sm w-full p-6 space-y-4 text-left">
-            <h3 id="prompt-modal-title" className="font-serif font-bold text-base text-white tracking-[-0.02em] text-balance">{promptModal.title}</h3>
-            <label htmlFor="pos-prompt-input" className="block text-xs text-[rgba(240,230,211,0.72)]">{promptModal.label}</label>
-            <input
-              id="pos-prompt-input"
-              autoFocus
-              type="text"
-              value={promptValue}
-              onChange={(e) => setPromptValue(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white text-xs focus:outline-none focus:border-[#c8a84b]"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setPromptModal(null)}
-                className="min-h-[44px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white transition-colors"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  promptModal.onConfirm(promptValue);
-                  setPromptModal(null);
-                }}
-                className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] transition-colors"
-              >
-                Aceptar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <PosPromptModal
+        promptModal={promptModal}
+        onClose={() => setPromptModal(null)}
+      />
 
       {/* Item Note Modal with 1-Tap Modifier Chips */}
       {itemNoteModal && (
@@ -5776,144 +5487,11 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
         );
       })()}
 
-      {/* Manual Off-Menu Item Modal */}
-      {manualItemModalOpen && (
-        <div
-          onClick={() => setManualItemModalOpen(false)}
-          className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="manual-item-modal-title"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="ios-glass-modal max-w-md w-full p-6 space-y-4 text-left"
-          >
-            <div className="flex items-center justify-between pb-2 border-b border-white/10">
-              <div>
-                <h3 id="manual-item-modal-title" className="font-serif font-bold text-base text-white tracking-[-0.02em] text-balance">
-                  Agregar Artículo Manual
-                </h3>
-                <p className="text-xs text-[rgba(240,230,211,0.68)]">
-                  Captura un platillo especial, descorche o cargo fuera de carta.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setManualItemModalOpen(false)}
-                aria-label="Cerrar artículo manual"
-                className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const ok = handleAddManualItem({
-                  name: manualItemName,
-                  pricePesos: Number(manualItemPrice),
-                  qty: Number(manualItemQty),
-                  station: manualItemStation,
-                  note: manualItemNote,
-                });
-                if (ok) {
-                  setManualItemModalOpen(false);
-                }
-              }}
-              className="space-y-3 text-xs"
-            >
-              <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
-                  Nombre o Descripción *
-                </label>
-                <input
-                  required
-                  autoFocus
-                  placeholder="Ej. Descorche Botella / Orden Especial"
-                  value={manualItemName}
-                  onChange={(e) => setManualItemName(e.target.value)}
-                  className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
-                    Precio ($ MXN) *
-                  </label>
-                  <input
-                    required
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    placeholder="0.00"
-                    value={manualItemPrice}
-                    onChange={(e) => setManualItemPrice(e.target.value)}
-                    className="w-full min-h-[42px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-[#c8a84b]/60 text-white font-mono tabular-nums font-bold focus:outline-none focus:border-[#c8a84b]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
-                    Cantidad
-                  </label>
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    max="99"
-                    value={manualItemQty}
-                    onChange={(e) => setManualItemQty(e.target.value)}
-                    className="w-full min-h-[42px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white font-mono tabular-nums focus:outline-none focus:border-[#c8a84b]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
-                    Estación
-                  </label>
-                  <select
-                    value={manualItemStation}
-                    onChange={(e) => setManualItemStation(e.target.value as 'cocina' | 'barra')}
-                    className="w-full min-h-[42px] px-2.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
-                  >
-                    <option value="cocina">Cocina</option>
-                    <option value="barra">Barra</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[rgba(240,230,211,0.68)] mb-1 font-semibold">
-                  Nota para preparación (opcional)
-                </label>
-                <input
-                  placeholder="Ej. Sin sal, servir aparte..."
-                  value={manualItemNote}
-                  onChange={(e) => setManualItemNote(e.target.value)}
-                  className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white focus:outline-none focus:border-[#c8a84b]"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setManualItemModalOpen(false)}
-                  className="min-h-[42px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white transition-colors"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="min-h-[42px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] transition-colors"
-                >
-                  Añadir a Comanda
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <PosManualItemModal
+        open={manualItemModalOpen}
+        onClose={() => setManualItemModalOpen(false)}
+        onAddManualItem={handleAddManualItem}
+      />
 
       {secondaryInstanceBanner && (!employeeAuthenticated || isSessionLocked) && (
         <div className="fixed top-[calc(12px+env(safe-area-inset-top,0px))] inset-x-3 z-[70] max-w-4xl mx-auto pointer-events-auto">

@@ -1,7 +1,10 @@
 import React, { useState, useEffect, Component, ErrorInfo, ReactNode, Suspense } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { OfflineIndicator, SwUpdateBanner } from './components/PwaControls';
-import { MenuView } from './components/MenuView';
+import { OfflineIndicator } from './components/PwaControls';
+const MenuView = lazyWithRetry(
+  () => import('./components/MenuView').then((m) => ({ default: m.MenuView })),
+  'MenuView'
+);
 import {
   getFirestoreConnectionConfig,
   getFirestorePersistenceMode,

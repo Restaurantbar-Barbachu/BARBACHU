@@ -1,4 +1,3 @@
-import { SOFT_PRODUCTS } from '../data/softRestaurantCatalog';
 import type {
   MenuItemData,
   MenuSectionConfig,
@@ -86,10 +85,27 @@ export const MENU_ITEM_TO_PRODUCT_KEY: Readonly<Record<string, string>> = {
   'na-clamato-grande': '727',
 };
 
-const DEFAULT_PRODUCT_KEYS = new Set(SOFT_PRODUCTS.map((p) => p.key));
-const DEFAULT_SOFT_NAME_BY_KEY = new Map(
-  SOFT_PRODUCTS.map((p) => [p.key, p.name.trim().toLowerCase()])
-);
+const DEFAULT_PRODUCT_KEYS = new Set<string>();
+const DEFAULT_SOFT_NAME_BY_KEY = new Map<string, string>();
+let catalogMetadataPromise: Promise<void> | null = null;
+
+export function preloadDefaultCatalogMetadata(): Promise<void> {
+  if (DEFAULT_PRODUCT_KEYS.size > 0) return Promise.resolve();
+  if (!catalogMetadataPromise) {
+    catalogMetadataPromise = import('../data/softRestaurantCatalog')
+      .then(({ SOFT_PRODUCTS }) => {
+        for (const p of SOFT_PRODUCTS) {
+          DEFAULT_PRODUCT_KEYS.add(p.key);
+          DEFAULT_SOFT_NAME_BY_KEY.set(p.key, p.name.trim().toLowerCase());
+        }
+      })
+      .catch((err) => {
+        catalogMetadataPromise = null;
+        console.warn('No se pudo precargar el catálogo base:', err);
+      });
+  }
+  return catalogMetadataPromise;
+}
 const MAPPED_LIVE_PRODUCT_KEYS = new Set(Object.values(MENU_ITEM_TO_PRODUCT_KEY));
 
 const PAIRED_LARGE_VARIANT_KEY: Readonly<Record<string, { largeKey: string; optionId: string }>> = {

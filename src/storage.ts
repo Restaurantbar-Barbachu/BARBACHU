@@ -1,5 +1,4 @@
-import { FullPosState, PosUser, InventoryItem, CashShift, RestaurantConfig, UserRole, RolePermissions, DeviceConfig } from './types';
-import { SOFT_INGREDIENTS, SOFT_PRODUCTS } from './data/softRestaurantCatalog';
+import { FullPosState, PosUser, InventoryItem, CashShift, RestaurantConfig, UserRole, RolePermissions, DeviceConfig, SoftProduct } from './types';
 
 export const POS_STORAGE_KEY = 'barbachu.pos.device.v2';
 const LEGACY_POS_STORAGE_KEY = 'barbachu.pos.production.v1';
@@ -128,6 +127,11 @@ export const DEFAULT_CONFIG: RestaurantConfig = {
 };
 
 export function createInitialInventory(): Record<number, InventoryItem> {
+  return {};
+}
+
+export async function loadInitialInventoryAsync(): Promise<Record<number, InventoryItem>> {
+  const { SOFT_INGREDIENTS } = await import('./data/softRestaurantCatalog');
   const inv: Record<number, InventoryItem> = {};
   for (const item of SOFT_INGREDIENTS) {
     inv[item.Clave] = {
@@ -141,6 +145,11 @@ export function createInitialInventory(): Record<number, InventoryItem> {
     };
   }
   return inv;
+}
+
+export async function loadInitialProductsAsync(): Promise<SoftProduct[]> {
+  const { SOFT_PRODUCTS } = await import('./data/softRestaurantCatalog');
+  return SOFT_PRODUCTS.map((p) => ({ ...p }));
 }
 
 export function createInitialShift(initialCashCents = 0): CashShift {
@@ -162,7 +171,7 @@ export function createInitialShift(initialCashCents = 0): CashShift {
 
 export function createInitialPosState(): FullPosState {
   return {
-    products: SOFT_PRODUCTS.map((p) => ({ ...p })),
+    products: [],
     orders: [],
     sales: [],
     audit: [],
