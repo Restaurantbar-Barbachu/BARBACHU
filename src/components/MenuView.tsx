@@ -27,6 +27,7 @@ import {
 import { BarbachuLogo } from './BarbachuLogo';
 import { ProductModifiers } from './ProductModifiers';
 import { OrderStatusView } from './OrderStatusView';
+import { testConnection } from '../lib/firebase';
 import {
   fsSubmitDigitalMenuOrder,
   subscribePublicMenuProducts,
@@ -198,6 +199,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
   }, []);
 
   useEffect(() => {
+    void testConnection();
     const unsubProducts = subscribePublicMenuProducts((products) => {
       setLiveProducts(products);
       const nextNuevos = extractLiveNuevosItems(products);

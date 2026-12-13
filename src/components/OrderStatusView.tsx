@@ -74,13 +74,23 @@ export const OrderStatusView: React.FC<OrderStatusViewProps> = ({
 }) => {
   const [liveStatus, setLiveStatus] = useState<PublicOrderStatusRecord | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setLoading(true);
-    const unsub = subscribePublicOrderStatus(orderId, (record) => {
-      setLiveStatus(record);
-      setLoading(false);
-    });
+    setSyncNotice(null);
+    const unsub = subscribePublicOrderStatus(
+      orderId,
+      (record) => {
+        setLiveStatus(record);
+        setLoading(false);
+        setSyncNotice(null);
+      },
+      () => {
+        setLoading(false);
+        setSyncNotice('Reconectando con cocina para actualizar tu pedido en tiempo real...');
+      }
+    );
     return unsub;
   }, [orderId]);
 
@@ -232,6 +242,12 @@ export const OrderStatusView: React.FC<OrderStatusViewProps> = ({
         {loading && !liveStatus && (
           <p className="text-xs text-[rgba(240,230,211,0.68)]">
             Conectando con cocina para recibir actualizaciones...
+          </p>
+        )}
+
+        {syncNotice && (
+          <p className="text-xs text-[#e8d090]">
+            {syncNotice}
           </p>
         )}
 

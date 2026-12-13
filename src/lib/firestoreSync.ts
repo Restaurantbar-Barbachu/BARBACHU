@@ -989,7 +989,7 @@ export function subscribePosWorkspace(
       query(collection(db, 'products'), orderBy('name', 'asc'), limit(WORKSPACE_PAGE_LIMITS.products)),
       (snap) => {
         trackQuerySnapMeta('products', snap);
-        if (snap.empty) return;
+        if (snap.empty && snap.metadata.fromCache) return;
         const items: SoftProduct[] = snap.docs.map(mapProductDoc);
         items.sort((a, b) => a.category.localeCompare(b.category, 'es') || a.name.localeCompare(b.name, 'es'));
         callbacks.onProducts(items);
@@ -1288,7 +1288,8 @@ export function subscribePosWorkspace(
 }
 
 export function subscribePublicMenuProducts(
-  onProducts: (products: SoftProduct[]) => void
+  onProducts: (products: SoftProduct[]) => void,
+  onError?: (err: Error) => void
 ): () => void {
   const q = query(
     collection(db, 'products'),
@@ -1297,13 +1298,15 @@ export function subscribePublicMenuProducts(
   );
   return onSnapshot(
     q,
+    { includeMetadataChanges: true },
     (snap) => {
-      if (snap.empty) return;
+      if (snap.empty && snap.metadata.fromCache) return;
       onProducts(snap.docs.map(mapProductDoc));
     },
     (error) => {
       // Fallback gracefully to static restaurantMenu data if offline or not yet seeded
       console.warn('MenuView public sync notice:', error.message);
+      onError?.(error instanceof Error ? error : new Error(String(error)));
     }
   );
 }
@@ -1321,16 +1324,22 @@ function mapMenuSectionDoc(d: QueryDocumentSnapshot<DocumentData>): MenuSectionC
 }
 
 export function subscribePublicMenuSections(
-  onSections: (sections: MenuSectionConfig[]) => void
+  onSections: (sections: MenuSectionConfig[]) => void,
+  onError?: (err: Error) => void
 ): () => void {
   const q = query(collection(db, 'menu_sections'), where('active', '==', true), limit(50));
   return onSnapshot(
     q,
+    { includeMetadataChanges: true },
     (snap) => {
+      if (snap.empty && snap.metadata.fromCache) return;
       const mapped = snap.docs.map(mapMenuSectionDoc).sort((a, b) => a.sortOrder - b.sortOrder);
       onSections(mapped);
     },
-    () => undefined
+    (error) => {
+      console.warn('MenuView sections sync notice:', error.message);
+      onError?.(error instanceof Error ? error : new Error(String(error)));
+    }
   );
 }
 
@@ -4618,11 +4627,13 @@ export async function fsSubmitDigitalMenuOrder(input: {
 
 export function subscribePublicOrderStatus(
   orderId: string,
-  onStatus: (record: PublicOrderStatusRecord | null) => void
+  onStatus: (record: PublicOrderStatusRecord | null) => void,
+  onError?: (err: Error) => void
 ): () => void {
   const cleanId = sanitizeFirestoreId(orderId, 'dmo');
   return onSnapshot(
     doc(db, 'menu_order_status', cleanId),
+    { includeMetadataChanges: true },
     (snap) => {
       if (!snap.exists()) {
         onStatus(null);
@@ -4652,7 +4663,10 @@ export function subscribePublicOrderStatus(
         updatedAt: tsToIso(x.updatedAt),
       });
     },
-    () => undefined
+    (error) => {
+      console.warn('Public order status listener notice:', error.message);
+      onError?.(error instanceof Error ? error : new Error(String(error)));
+    }
   );
 }
 
@@ -4682,6 +4696,7 @@ export function subscribeDigitalMenuOrders(
 
   const primaryUnsub = onSnapshot(
     primaryQ,
+    { includeMetadataChanges: true },
     (snap) => emitSorted(snap.docs),
     (err) => {
       if (isMissingIndexError(err) && !disposed && !fallbackUnsub) {
@@ -4692,6 +4707,7 @@ export function subscribeDigitalMenuOrders(
         );
         fallbackUnsub = onSnapshot(
           fbQ,
+          { includeMetadataChanges: true },
           (snap) => emitSorted(snap.docs),
           (fbErr) => {
             onWarning?.(fbErr instanceof Error ? fbErr : new Error(String(fbErr)));

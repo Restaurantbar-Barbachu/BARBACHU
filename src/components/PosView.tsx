@@ -380,7 +380,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
   // Firebase Auth listener + mobile redirect result resolution
   useEffect(() => {
-    void resolveGoogleRedirectResult().catch(() => undefined);
+    void resolveGoogleRedirectResult((msg) => setAuthError(msg)).catch(() => undefined);
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
@@ -446,7 +446,21 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     let unsubSyncPulse: (() => void) | null = null;
 
     setCloudBooting(true);
-    void testConnection();
+    if (!activeUser.emailVerified) {
+      setIsFirebaseAdmin(false);
+      setWorkspaceAuthorized(false);
+      setPosAccessAllowed(false);
+      setPosAccessError(
+        'Tu cuenta de Google debe tener el correo verificado para operar el POS en Firestore.'
+      );
+      setCloudBooting(false);
+      return;
+    }
+
+    void testConnection().then((connected) => {
+      if (!active || connected) return;
+      updateAppDiagnosticState({ syncPhase: 'offline_cache' });
+    });
     bootstrapWorkspace(activeUser)
       .then((res) => {
         if (!active) return;
@@ -719,7 +733,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   // Live terminal presence heartbeat (every 45s while connected, debounced on mount for StrictMode)
   useEffect(() => {
     const activeUser = firebaseUserRef.current;
-    if (!authReady || !activeUser || !firebaseUserUid || !workspaceAuthorized) return;
+    if (!authReady || !activeUser || !firebaseUserUid || !workspaceAuthorized || !posAccessAllowed) return;
 
     const pushHeartbeat = () => {
       void upsertTerminalHeartbeat(
@@ -750,6 +764,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     authReady,
     firebaseUserUid,
     workspaceAuthorized,
+    posAccessAllowed,
     isOnline,
     deviceId,
     platformLabel,
@@ -833,7 +848,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       setDigitalMenuOrders([]);
       return;
     }
-    if (!authReady || !firebaseUserUid || !workspaceAuthorized || cloudBooting) {
+    if (!authReady || !firebaseUserUid || !workspaceAuthorized || !posAccessAllowed || cloudBooting) {
       return;
     }
     const unsub = subscribeDigitalMenuOrders(
@@ -843,7 +858,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       }
     );
     return () => unsub();
-  }, [authReady, firebaseUserUid, workspaceAuthorized, cloudBooting, employeeAuthenticated, canManageDigitalOrders]);
+  }, [authReady, firebaseUserUid, workspaceAuthorized, posAccessAllowed, cloudBooting, employeeAuthenticated, canManageDigitalOrders]);
 
   // Domain Hooks: Order Lifecycle & Inventory Management
   const {

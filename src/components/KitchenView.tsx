@@ -1,9 +1,15 @@
 import React, { useMemo } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import { Banknote, Check, CheckCheck, Play, UtensilsCrossed } from 'lucide-react';
 import { locationLabel, nextItemStatus } from '../core';
 import { formatMoney } from '../storage';
 import type { ItemStatus, Order, OrderStatus } from '../types';
+import {
+  filterKdsOrderItems,
+  getKdsTicketLayoutId,
+  KDS_CARD_SPRING_TRANSITION,
+  partitionKdsOrders,
+} from '../utils/kdsBoard';
 
 interface KitchenViewProps {
   openOrders: Order[];
@@ -14,6 +20,18 @@ interface KitchenViewProps {
   onGoToCash?: (orderId: string) => void;
 }
 
+const KDS_CARD_TRANSITION = {
+  layout: KDS_CARD_SPRING_TRANSITION,
+  opacity: { duration: 0.18, ease: [0.22, 1, 0.36, 1] as const },
+  scale: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
+  y: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
+};
+
+const KDS_EMPTY_TRANSITION = {
+  duration: 0.18,
+  ease: [0.22, 1, 0.36, 1] as const,
+};
+
 export const KitchenView: React.FC<KitchenViewProps> = React.memo(
   ({
     openOrders,
@@ -23,18 +41,11 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
     onAdvanceOrderStatus,
     onGoToCash,
   }) => {
-    const sentOrders = useMemo(
-      () => openOrders.filter((o) => o.status === 'sent'),
-      [openOrders]
-    );
-    const preparingOrders = useMemo(
-      () => openOrders.filter((o) => o.status === 'preparing'),
-      [openOrders]
-    );
-    const readyOrServedOrders = useMemo(
-      () => openOrders.filter((o) => o.status === 'ready' || o.status === 'served'),
-      [openOrders]
-    );
+    const {
+      sent: sentOrders,
+      preparing: preparingOrders,
+      readyOrServed: readyOrServedOrders,
+    } = useMemo(() => partitionKdsOrders(openOrders), [openOrders]);
 
     return (
       <div className="space-y-4">
@@ -66,63 +77,78 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
         </div>
 
         {/* Kanban Columns */}
-        <div className="kds-board">
-          {/* Column 1: Recibida */}
-          <div className="kds-column">
-            <div className="kds-column-header">
-              <span className="font-bold text-sm text-[#e5a43b] tracking-tight">RECIBIDAS</span>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-white/10 text-white tabular-nums">
-                {sentOrders.length}
-              </span>
-            </div>
+        <LayoutGroup id="kds-board">
+          <div className="kds-board">
+            {/* Column 1: Recibida */}
+            <div className="kds-column" data-testid="kds-column-sent">
+              <div className="kds-column-header">
+                <span className="font-bold text-sm text-[#e5a43b] tracking-tight">RECIBIDAS</span>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-white/10 text-white tabular-nums">
+                  {sentOrders.length}
+                </span>
+              </div>
 
-            <div className="space-y-3">
-              {sentOrders.length === 0 ? (
-                <div className="py-16 text-center text-[#9da5b4] text-xs">Sin órdenes en espera</div>
-              ) : (
-                <AnimatePresence initial={false}>
-                  {sentOrders.map((order) => (
+              <div className="flex flex-col gap-3">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {sentOrders.length === 0 ? (
                     <motion.div
-                      key={order.id}
-                      initial={{ opacity: 0, scale: 0.98 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.97 }}
-                      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
-                      className={`kds-ticket ${order.priority === 'alta' ? 'priority-alta' : ''}`}
+                      key="empty-sent"
+                      layout="position"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={KDS_EMPTY_TRANSITION}
+                      className="py-16 text-center text-[#9da5b4] text-xs"
                     >
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <div className="text-sm font-bold text-white flex items-center gap-1.5 tabular-nums">
-                            <span>Cuenta #{order.number}</span>
-                            <span className="text-xs text-[#eed889]">
-                              · {locationLabel(order.service, order.location)}
+                      Sin órdenes en espera
+                    </motion.div>
+                  ) : (
+                    sentOrders.map((order) => (
+                      <motion.div
+                        key={order.id}
+                        layoutId={getKdsTicketLayoutId(order.id)}
+                        layout
+                        initial={{ opacity: 0, y: 10, scale: 0.97 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.14 } }}
+                        transition={KDS_CARD_TRANSITION}
+                        data-testid={`kds-ticket-${order.id}`}
+                        data-kds-status={order.status}
+                        className={`kds-ticket mb-0 ${order.priority === 'alta' ? 'priority-alta' : ''}`}
+                      >
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <div className="text-sm font-bold text-white flex items-center gap-1.5 tabular-nums">
+                              <span>Cuenta #{order.number}</span>
+                              <span className="text-xs text-[#eed889]">
+                                · {locationLabel(order.service, order.location)}
+                              </span>
+                            </div>
+                            <div className="text-xs text-[#9da5b4] tabular-nums">
+                              {order.waiter} ·{' '}
+                              {new Date(order.createdAt).toLocaleTimeString('es-MX', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </div>
+                          </div>
+                          {order.priority === 'alta' && (
+                            <span className="px-2 py-0.5 rounded text-xs bg-[#e05252] text-white font-bold">
+                              ALTA
                             </span>
-                          </div>
-                          <div className="text-xs text-[#9da5b4] tabular-nums">
-                            {order.waiter} ·{' '}
-                            {new Date(order.createdAt).toLocaleTimeString('es-MX', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </div>
+                          )}
                         </div>
-                        {order.priority === 'alta' && (
-                          <span className="px-2 py-0.5 rounded text-xs bg-[#e05252] text-white font-bold">
-                            ALTA
-                          </span>
-                        )}
-                      </div>
 
-                      <div className="my-3 py-2 border-y border-[#2b303c] space-y-2 text-xs">
-                        {order.items
-                          .filter((i) => kitchenStation === 'todas' || (i.station || 'cocina') === kitchenStation)
-                          .map((i, idx) => {
+                        <div className="my-3 py-2 border-y border-[#2b303c] space-y-2 text-xs">
+                          {filterKdsOrderItems(order.items, kitchenStation).map((i, idx) => {
                             const st = i.itemStatus || 'pending';
                             const nxt = nextItemStatus(st);
                             const mods = i.modifiers || i.modificadores || [];
                             return (
-                              <div
+                              <motion.div
                                 key={i.lineId || `${i.key}-${idx}`}
+                                layout="position"
+                                transition={KDS_EMPTY_TRANSITION}
                                 className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#16191f]/70"
                               >
                                 <div className="min-w-0">
@@ -158,80 +184,99 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                                     <Play className="w-3 h-3 fill-current" /> Preparar
                                   </button>
                                 )}
-                              </div>
+                              </motion.div>
                             );
                           })}
-                      </div>
-
-                      {order.note && (
-                        <p className="text-xs text-[#9da5b4] mb-3 italic">Nota general: {order.note}</p>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => onAdvanceOrderStatus(order.id, 'sent')}
-                        className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#e5a43b] hover:bg-[#d4af37] text-black font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <Play className="w-3.5 h-3.5 fill-current" /> Iniciar Preparación Completa
-                      </button>
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
-              )}
-            </div>
-          </div>
-
-          {/* Column 2: Preparando */}
-          <div className="kds-column">
-            <div className="kds-column-header">
-              <span className="font-bold text-sm text-[#3b82f6] tracking-tight">EN PREPARACIÓN</span>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-white/10 text-white tabular-nums">
-                {preparingOrders.length}
-              </span>
-            </div>
-
-            <div className="space-y-3">
-              {preparingOrders.length === 0 ? (
-                <div className="py-16 text-center text-[#9da5b4] text-xs">Sin órdenes en cocción</div>
-              ) : (
-                <AnimatePresence initial={false}>
-                  {preparingOrders.map((order) => (
-                    <motion.div
-                      key={order.id}
-                      initial={{ opacity: 0, scale: 0.98 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.97 }}
-                      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
-                      className={`kds-ticket ${order.priority === 'alta' ? 'priority-alta' : ''}`}
-                    >
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <div className="text-sm font-bold text-white flex items-center gap-1.5 tabular-nums">
-                            <span>Cuenta #{order.number}</span>
-                            <span className="text-xs text-[#eed889]">
-                              · {locationLabel(order.service, order.location)}
-                            </span>
-                          </div>
-                          <div className="text-xs text-[#9da5b4] tabular-nums">
-                            {order.waiter} ·{' '}
-                            {new Date(order.createdAt).toLocaleTimeString('es-MX', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </div>
                         </div>
-                      </div>
 
-                      <div className="my-3 py-2 border-y border-[#2b303c] space-y-2 text-xs">
-                        {order.items
-                          .filter((i) => kitchenStation === 'todas' || (i.station || 'cocina') === kitchenStation)
-                          .map((i, idx) => {
+                        {order.note && (
+                          <p className="text-xs text-[#9da5b4] mb-3 italic">Nota general: {order.note}</p>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => onAdvanceOrderStatus(order.id, 'sent')}
+                          className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#e5a43b] hover:bg-[#d4af37] text-black font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" /> Iniciar Preparación Completa
+                        </button>
+                      </motion.div>
+                    ))
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+
+            {/* Column 2: Preparando */}
+            <div className="kds-column" data-testid="kds-column-preparing">
+              <div className="kds-column-header">
+                <span className="font-bold text-sm text-[#3b82f6] tracking-tight">EN PREPARACIÓN</span>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-white/10 text-white tabular-nums">
+                  {preparingOrders.length}
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-3">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {preparingOrders.length === 0 ? (
+                    <motion.div
+                      key="empty-preparing"
+                      layout="position"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={KDS_EMPTY_TRANSITION}
+                      className="py-16 text-center text-[#9da5b4] text-xs"
+                    >
+                      Sin órdenes en cocción
+                    </motion.div>
+                  ) : (
+                    preparingOrders.map((order) => (
+                      <motion.div
+                        key={order.id}
+                        layoutId={getKdsTicketLayoutId(order.id)}
+                        layout
+                        initial={{ opacity: 0, y: 10, scale: 0.97 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.14 } }}
+                        transition={KDS_CARD_TRANSITION}
+                        data-testid={`kds-ticket-${order.id}`}
+                        data-kds-status={order.status}
+                        className={`kds-ticket mb-0 ${order.priority === 'alta' ? 'priority-alta' : ''}`}
+                      >
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <div className="text-sm font-bold text-white flex items-center gap-1.5 tabular-nums">
+                              <span>Cuenta #{order.number}</span>
+                              <span className="text-xs text-[#eed889]">
+                                · {locationLabel(order.service, order.location)}
+                              </span>
+                            </div>
+                            <div className="text-xs text-[#9da5b4] tabular-nums">
+                              {order.waiter} ·{' '}
+                              {new Date(order.createdAt).toLocaleTimeString('es-MX', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </div>
+                          </div>
+                          {order.priority === 'alta' && (
+                            <span className="px-2 py-0.5 rounded text-xs bg-[#e05252] text-white font-bold">
+                              ALTA
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="my-3 py-2 border-y border-[#2b303c] space-y-2 text-xs">
+                          {filterKdsOrderItems(order.items, kitchenStation).map((i, idx) => {
                             const st = i.itemStatus || 'pending';
                             const nxt = nextItemStatus(st);
                             const mods = i.modifiers || i.modificadores || [];
                             return (
-                              <div
+                              <motion.div
                                 key={i.lineId || `${i.key}-${idx}`}
+                                layout="position"
+                                transition={KDS_EMPTY_TRANSITION}
                                 className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#16191f]/70"
                               >
                                 <div className="min-w-0">
@@ -279,73 +324,91 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                                     )}
                                   </button>
                                 )}
-                              </div>
+                              </motion.div>
                             );
                           })}
-                      </div>
+                        </div>
 
-                      <button
-                        type="button"
-                        onClick={() => onAdvanceOrderStatus(order.id, 'preparing')}
-                        className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#25d366] hover:bg-[#20b858] text-black font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <Check className="w-4 h-4" /> Marcar Estación Lista
-                      </button>
-                    </motion.div>
-                  ))}
+                        {order.note && (
+                          <p className="text-xs text-[#9da5b4] mb-3 italic">Nota general: {order.note}</p>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => onAdvanceOrderStatus(order.id, 'preparing')}
+                          className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#25d366] hover:bg-[#20b858] text-black font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <Check className="w-4 h-4" /> Marcar Estación Lista
+                        </button>
+                      </motion.div>
+                    ))
+                  )}
                 </AnimatePresence>
-              )}
-            </div>
-          </div>
-
-          {/* Column 3: Lista / Entregada */}
-          <div className="kds-column">
-            <div className="kds-column-header">
-              <span className="font-bold text-sm text-[#25d366] tracking-tight">LISTA PARA ENTREGAR</span>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-white/10 text-white tabular-nums">
-                {readyOrServedOrders.length}
-              </span>
+              </div>
             </div>
 
-            <div className="space-y-3">
-              {readyOrServedOrders.length === 0 ? (
-                <div className="py-16 text-center text-[#9da5b4] text-xs">Sin órdenes por servir</div>
-              ) : (
-                <AnimatePresence initial={false}>
-                  {readyOrServedOrders.map((order) => (
+            {/* Column 3: Lista / Entregada */}
+            <div className="kds-column" data-testid="kds-column-ready">
+              <div className="kds-column-header">
+                <span className="font-bold text-sm text-[#25d366] tracking-tight">LISTA PARA ENTREGAR</span>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-white/10 text-white tabular-nums">
+                  {readyOrServedOrders.length}
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-3">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {readyOrServedOrders.length === 0 ? (
                     <motion.div
-                      key={order.id}
-                      initial={{ opacity: 0, scale: 0.98 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.97 }}
-                      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
-                      className="kds-ticket border-[#25d366]/40"
+                      key="empty-ready"
+                      layout="position"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={KDS_EMPTY_TRANSITION}
+                      className="py-16 text-center text-[#9da5b4] text-xs"
                     >
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <div className="text-sm font-bold text-white flex items-center gap-1.5 tabular-nums">
-                            <span>Cuenta #{order.number}</span>
-                            <span className="text-xs text-[#eed889]">
-                              · {locationLabel(order.service, order.location)}
-                            </span>
-                          </div>
-                          <div className="text-xs text-[#9da5b4]">
-                            Mesero: {order.waiter} · Estado:{' '}
-                            <span className="text-[#25d366] font-bold uppercase">{order.status}</span>
+                      Sin órdenes por servir
+                    </motion.div>
+                  ) : (
+                    readyOrServedOrders.map((order) => (
+                      <motion.div
+                        key={order.id}
+                        layoutId={getKdsTicketLayoutId(order.id)}
+                        layout
+                        initial={{ opacity: 0, y: 10, scale: 0.97 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.14 } }}
+                        transition={KDS_CARD_TRANSITION}
+                        data-testid={`kds-ticket-${order.id}`}
+                        data-kds-status={order.status}
+                        className="kds-ticket mb-0 border-[#25d366]/40"
+                      >
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <div className="text-sm font-bold text-white flex items-center gap-1.5 tabular-nums">
+                              <span>Cuenta #{order.number}</span>
+                              <span className="text-xs text-[#eed889]">
+                                · {locationLabel(order.service, order.location)}
+                              </span>
+                            </div>
+                            <div className="text-xs text-[#9da5b4]">
+                              Mesero: {order.waiter} · Estado:{' '}
+                              <span className="text-[#25d366] font-bold uppercase">{order.status}</span>
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      <div className="my-3 py-2 border-y border-[#2b303c] space-y-1.5 text-xs">
-                        {order.items
-                          .filter((i) => kitchenStation === 'todas' || (i.station || 'cocina') === kitchenStation)
-                          .map((i, idx) => {
+                        <div className="my-3 py-2 border-y border-[#2b303c] space-y-1.5 text-xs">
+                          {filterKdsOrderItems(order.items, kitchenStation).map((i, idx) => {
                             const st = i.itemStatus || 'pending';
                             const nxt = nextItemStatus(st);
                             const mods = i.modifiers || i.modificadores || [];
                             return (
-                              <div
+                              <motion.div
                                 key={i.lineId || `${i.key}-${idx}`}
+                                layout="position"
+                                transition={KDS_EMPTY_TRANSITION}
                                 className="flex items-center justify-between gap-2 py-0.5"
                               >
                                 <div className="min-w-0">
@@ -381,35 +444,36 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                                     <UtensilsCrossed className="w-3.5 h-3.5" /> Servir
                                   </button>
                                 )}
-                              </div>
+                              </motion.div>
                             );
                           })}
-                      </div>
+                        </div>
 
-                      {order.status !== 'served' ? (
-                        <button
-                          type="button"
-                          onClick={() => onAdvanceOrderStatus(order.id, 'ready')}
-                          className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#1e222b] hover:bg-[#2b303c] border border-[#2b303c] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
-                        >
-                          <CheckCheck className="w-4 h-4 text-[#25d366]" /> Marcar Todo Entregado en Mesa
-                        </button>
-                      ) : onGoToCash ? (
-                        <button
-                          type="button"
-                          onClick={() => onGoToCash(order.id)}
-                          className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#d4af37] hover:bg-[#e8d090] text-black font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
-                        >
-                          <Banknote className="w-4 h-4" /> Lista para Cobrar en Caja
-                        </button>
-                      ) : null}
-                    </motion.div>
-                  ))}
+                        {order.status !== 'served' ? (
+                          <button
+                            type="button"
+                            onClick={() => onAdvanceOrderStatus(order.id, 'ready')}
+                            className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#1e222b] hover:bg-[#2b303c] border border-[#2b303c] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            <CheckCheck className="w-4 h-4 text-[#25d366]" /> Marcar Todo Entregado en Mesa
+                          </button>
+                        ) : onGoToCash ? (
+                          <button
+                            type="button"
+                            onClick={() => onGoToCash(order.id)}
+                            className="w-full min-h-[42px] py-2.5 rounded-xl bg-[#d4af37] hover:bg-[#e8d090] text-black font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            <Banknote className="w-4 h-4" /> Lista para Cobrar en Caja
+                          </button>
+                        ) : null}
+                      </motion.div>
+                    ))
+                  )}
                 </AnimatePresence>
-              )}
+              </div>
             </div>
           </div>
-        </div>
+        </LayoutGroup>
       </div>
     );
   }

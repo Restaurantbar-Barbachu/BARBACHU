@@ -11,14 +11,19 @@ import {
 } from 'firebase/auth';
 import {
   clearIndexedDbPersistence,
+  collection,
   connectFirestoreEmulator,
   doc,
   getDocFromServer,
+  getDocsFromServer,
   initializeFirestore,
+  limit,
   memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager,
+  query,
   terminate,
+  where,
   type Firestore,
 } from 'firebase/firestore';
 interface FirebaseAppletConfig {
@@ -60,6 +65,11 @@ import {
   isFirestoreInternalAssertionError,
   type FirestoreCacheMode,
 } from '../utils/firestoreRecovery';
+import {
+  isCompleteFirebaseConfig,
+  isOfflineFirestoreProbeError,
+  normalizeFirebaseConfigSources,
+} from '../utils/firebaseConfig';
 
 function getViteEnv(key: string): string | undefined {
   return (import.meta as { env?: Record<string, string | undefined> }).env?.[key];
@@ -87,18 +97,22 @@ function resolveFirebaseConfig(): FirebaseAppletConfigShape {
     // Non-Vite runtime (e.g., node:test via tsx) relies on environment variables
   }
 
-  const resolved: FirebaseAppletConfigShape = {
-    apiKey: getViteEnv('VITE_FIREBASE_API_KEY') || localCfg.apiKey || '',
-    authDomain: getViteEnv('VITE_FIREBASE_AUTH_DOMAIN') || localCfg.authDomain || '',
-    projectId: getViteEnv('VITE_FIREBASE_PROJECT_ID') || localCfg.projectId || '',
-    storageBucket: getViteEnv('VITE_FIREBASE_STORAGE_BUCKET') || localCfg.storageBucket || '',
-    messagingSenderId:
-      getViteEnv('VITE_FIREBASE_MESSAGING_SENDER_ID') || localCfg.messagingSenderId || '',
-    appId: getViteEnv('VITE_FIREBASE_APP_ID') || localCfg.appId || '',
-    firestoreDatabaseId:
-      getViteEnv('VITE_FIREBASE_FIRESTORE_DATABASE_ID') || localCfg.firestoreDatabaseId || '(default)',
-  };
-  return resolved;
+  return normalizeFirebaseConfigSources({
+    envApiKey: getViteEnv('VITE_FIREBASE_API_KEY'),
+    envAuthDomain: getViteEnv('VITE_FIREBASE_AUTH_DOMAIN'),
+    envProjectId: getViteEnv('VITE_FIREBASE_PROJECT_ID'),
+    envStorageBucket: getViteEnv('VITE_FIREBASE_STORAGE_BUCKET'),
+    envMessagingSenderId: getViteEnv('VITE_FIREBASE_MESSAGING_SENDER_ID'),
+    envAppId: getViteEnv('VITE_FIREBASE_APP_ID'),
+    envDatabaseId: getViteEnv('VITE_FIREBASE_FIRESTORE_DATABASE_ID'),
+    localApiKey: localCfg.apiKey,
+    localAuthDomain: localCfg.authDomain,
+    localProjectId: localCfg.projectId,
+    localStorageBucket: localCfg.storageBucket,
+    localMessagingSenderId: localCfg.messagingSenderId,
+    localAppId: localCfg.appId,
+    localDatabaseId: localCfg.firestoreDatabaseId,
+  });
 }
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = (getViteEnv('VITE_ADMIN_EMAIL') || '').trim().toLowerCase();
@@ -112,9 +126,7 @@ export function isBootstrappedAdminEmail(email?: string | null): boolean {
 }
 
 const rawFirebaseConfig = resolveFirebaseConfig();
-export const isFirebaseConfigured = Boolean(
-  rawFirebaseConfig.apiKey && rawFirebaseConfig.projectId && rawFirebaseConfig.appId
-);
+export const isFirebaseConfigured = isCompleteFirebaseConfig(rawFirebaseConfig);
 
 const firebaseConfig: FirebaseAppletConfigShape = isFirebaseConfigured
   ? rawFirebaseConfig
@@ -454,12 +466,21 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<boolean> {
-  if (!auth.currentUser) return true;
+  if (!isFirebaseConfigured) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    if (auth.currentUser) {
+      await getDocFromServer(doc(db, 'test', 'connection'));
+    } else {
+      await getDocsFromServer(
+        query(collection(db, 'products'), where('saleEnabled', '==', true), limit(1))
+      );
+    }
     return true;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
+    if (isOfflineFirestoreProbeError(error)) {
       console.warn('Client is offline; running in offline cache mode.');
       return false;
     }
@@ -468,7 +489,7 @@ export async function testConnection(): Promise<boolean> {
 }
 
 export async function measureCloudLatencyMs(): Promise<number | null> {
-  if (!auth.currentUser || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+  if (!isFirebaseConfigured || !auth.currentUser || (typeof navigator !== 'undefined' && !navigator.onLine)) {
     return null;
   }
   const start = performance.now();
@@ -476,7 +497,7 @@ export async function measureCloudLatencyMs(): Promise<number | null> {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return Math.max(1, Math.round(performance.now() - start));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
+    if (isOfflineFirestoreProbeError(error)) {
       return null;
     }
     // Permission-denied or missing doc still confirms server round-trip completed
@@ -510,12 +531,17 @@ export function formatGoogleAuthError(error: unknown): string {
   return msg || 'No se pudo iniciar sesión con Google.';
 }
 
-export async function resolveGoogleRedirectResult(): Promise<User | null> {
+export async function resolveGoogleRedirectResult(
+  onError?: (message: string) => void
+): Promise<User | null> {
+  if (!isFirebaseConfigured) return null;
   try {
     const res = await getRedirectResult(auth);
     return res?.user ?? null;
   } catch (error) {
-    console.warn('Google redirect sign-in notice:', formatGoogleAuthError(error));
+    const formatted = formatGoogleAuthError(error);
+    console.warn('Google redirect sign-in notice:', formatted);
+    onError?.(formatted);
     return null;
   }
 }
