@@ -36,9 +36,14 @@ function whatsappProxyPlugin(): Plugin {
     }
 
     const url = new URL(req.url, 'https://barbachu.local');
-    let text = url.searchParams.get('t') || 'Hola, quiero hacer un pedido';
-    text = text.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300);
-    if (!text) text = 'Hola, quiero hacer un pedido';
+    let text = url.searchParams.get('t') || 'Hola, quiero consultar el menú de Barbachu';
+    text = text
+      .replace(/\r\n?/g, '\n')
+      .replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+      .slice(0, 1800);
+    if (!text) text = 'Hola, quiero consultar el menú de Barbachu';
 
     res.statusCode = 302;
     res.setHeader('Location', `https://wa.me/${number}?text=${encodeURIComponent(text)}`);

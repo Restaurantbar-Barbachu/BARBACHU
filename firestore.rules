@@ -449,29 +449,6 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    function isValidDigitalMenuOrder(data) {
-      return data.keys().hasAll(['id', 'customerName', 'service', 'tableOrLocation', 'items', 'totalCents', 'status', 'source', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'customerName', 'customerPhone', 'service', 'tableOrLocation', 'note', 'items', 'totalCents', 'status', 'source', 'acceptedOrderId', 'acceptedBy', 'createdAt', 'updatedAt']) &&
-        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
-        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
-        (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 30)) &&
-        data['service'] in ['mesa', 'para_llevar', 'domicilio'] &&
-        data.tableOrLocation is string && data.tableOrLocation.size() >= 1 && data.tableOrLocation.size() <= 40 &&
-        (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
-        data.items is list &&
-        data.items.size() >= 1 &&
-        data.items.size() <= 40 &&
-        isValidOrderItem(data.items[0]) &&
-        (data.items.size() == 1 || isValidOrderItem(data.items[data.items.size() - 1])) &&
-        data.totalCents is int && data.totalCents >= 100 && data.totalCents <= 5000000 &&
-        data.status in ['pending_pos', 'accepted', 'rejected'] &&
-        data.source == 'menu_digital' &&
-        (!('acceptedOrderId' in data) || (data.acceptedOrderId is string && data.acceptedOrderId.size() <= 128)) &&
-        (!('acceptedBy' in data) || (data.acceptedBy is string && data.acceptedBy.size() <= 80)) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
     function isValidMenuSection(data, sectionId) {
       return data.keys().hasAll(['id', 'title', 'sortOrder', 'active', 'ownerUid', 'updatedAt']) &&
         data.keys().hasOnly(['id', 'title', 'part', 'note', 'sortOrder', 'active', 'ownerUid', 'updatedAt']) &&
@@ -482,23 +459,6 @@ service cloud.firestore {
         data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
         data.active is bool &&
         data.ownerUid is string && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidPublicOrderStatus(data) {
-      return data.keys().hasAll(['id', 'folio', 'customerName', 'service', 'tableOrLocation', 'status', 'totalCents', 'itemCount', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'folio', 'customerName', 'service', 'tableOrLocation', 'status', 'totalCents', 'itemCount', 'estimatedMinutes', 'acceptedOrderId', 'createdAt', 'updatedAt']) &&
-        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
-        data.folio is string && data.folio.size() >= 1 && data.folio.size() <= 24 &&
-        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
-        data['service'] in ['mesa', 'para_llevar', 'domicilio'] &&
-        data.tableOrLocation is string && data.tableOrLocation.size() >= 1 && data.tableOrLocation.size() <= 40 &&
-        data.status in ['recibido', 'en_cocina', 'listo', 'rechazado'] &&
-        data.totalCents is int && data.totalCents >= 100 && data.totalCents <= 5000000 &&
-        data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 100 &&
-        (!('estimatedMinutes' in data) || (data.estimatedMinutes is int && data.estimatedMinutes >= 1 && data.estimatedMinutes <= 180)) &&
-        (!('acceptedOrderId' in data) || (data.acceptedOrderId is string && data.acceptedOrderId.size() <= 128)) &&
-        data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
@@ -616,6 +576,7 @@ service cloud.firestore {
              'items', 'note', 'status', 'paid', 'totalCents', 'discountCents', 'priority', 'service', 'location', 'table', 'waiter', 'customer', 'digitalMenuOrderId', 'updatedAt'
            ])) ||
           (isWorkspaceRoleMember(['cocina']) &&
+           hasPosPerm('canAccessKds') &&
            existing().paid == false &&
            existing().status != 'closed' &&
            incoming().diff(existing()).affectedKeys().hasOnly(['items', 'status', 'updatedAt']))
@@ -775,29 +736,9 @@ service cloud.firestore {
       allow delete: if isValidId(terminalId) && isAdmin();
     }
 
-    // Incoming customer orders submitted from the public digital menu
-    // Only Admin, Caja, and Mesero (with 'acceso-pos') can read/accept/reject customer orders
+    // Legacy public digital menu orders collection — permanently disabled (customers order via WhatsApp)
     match /digital_menu_orders/{orderId} {
-      allow get: if isValidId(orderId) && (isAdmin() || hasPosPerm('canTakeOrders') || hasPosPerm('canCollectPayment'));
-      allow list: if (isAdmin() || hasPosPerm('canTakeOrders') || hasPosPerm('canCollectPayment')) && existing().source == 'menu_digital';
-      allow create: if isValidId(orderId) &&
-        isValidDigitalMenuOrder(incoming()) &&
-        incoming().id == orderId &&
-        incoming().status == 'pending_pos' &&
-        !('acceptedOrderId' in incoming()) &&
-        !('acceptedBy' in incoming()) &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-      allow update: if isValidId(orderId) &&
-        (isAdmin() || hasPosPerm('canTakeOrders') || hasPosPerm('canCollectPayment')) &&
-        isValidDigitalMenuOrder(incoming()) &&
-        existing().status == 'pending_pos' &&
-        incoming().status in ['accepted', 'rejected'] &&
-        incoming().id == existing().id &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedOrderId', 'acceptedBy', 'updatedAt']);
-      allow delete: if isValidId(orderId) && isAdmin();
+      allow read, write: if false;
     }
 
     // Public digital menu sections configured ONLY by Admin
@@ -816,26 +757,9 @@ service cloud.firestore {
       allow delete: if isValidId(sectionId) && isAdmin();
     }
 
-    // PII-free real-time public order status tracker (exact ID lookup only, zero list scraping)
+    // Legacy public order status tracker — permanently disabled (customers order via WhatsApp)
     match /menu_order_status/{orderId} {
-      allow get: if isValidId(orderId);
-      allow list: if false;
-      allow create: if isValidId(orderId) &&
-        isValidPublicOrderStatus(incoming()) &&
-        incoming().id == orderId &&
-        incoming().status == 'recibido' &&
-        !('acceptedOrderId' in incoming()) &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        existsAfter(/databases/$(database)/documents/digital_menu_orders/$(orderId));
-      allow update: if isValidId(orderId) &&
-        hasPosAccess() &&
-        isValidPublicOrderStatus(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedOrderId', 'estimatedMinutes', 'updatedAt']);
-      allow delete: if isValidId(orderId) && isAdmin();
+      allow read, write: if false;
     }
   }
 }

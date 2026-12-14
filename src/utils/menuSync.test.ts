@@ -3,9 +3,16 @@ import assert from 'node:assert/strict';
 import { RESTAURANT_MENU_SECTIONS } from '../data/restaurantMenu';
 import {
   buildSyncedMenuSections,
+  buildWhatsAppCartOrderMessage,
+  buildWhatsAppCartOrderUrl,
   buildWhatsAppOrderUrl,
+  calculateDeliveryEstimateRange,
   inferMenuItemStation,
   matchesMenuItemFilter,
+  preloadDefaultCatalogMetadata,
+  validateWhatsAppCartOrder,
+  WHATSAPP_DELIVERY_FEE_MAX_CENTS,
+  WHATSAPP_DELIVERY_FEE_MIN_CENTS,
 } from './menuSync';
 import type { SoftProduct } from '../types';
 
@@ -75,7 +82,8 @@ test('Quick filters match Camarones, Cortes, Sin alcohol, Picante and search que
   assert.equal(matchesMenuItemFilter(ribeye, 'Platillos', 'aguachile', 'todos'), false);
 });
 
-test('Aguachile routes to cocina and unedited SoftRestaurant shorthand keeps editorial menu names', () => {
+test('Aguachile routes to cocina and unedited SoftRestaurant shorthand keeps editorial menu names', async () => {
+  await preloadDefaultCatalogMetadata();
   assert.equal(inferMenuItemStation({ name: 'Aguachile RibEye', group: 'CORTES' }), 'cocina');
   assert.equal(inferMenuItemStation({ name: 'Botella de Agua', group: 'Sin alcohol' }), 'barra');
 
@@ -117,3 +125,104 @@ test('buildWhatsAppOrderUrl routes through server-side /api/pedir without embedd
   assert.equal(/\d{10,}/.test(url), false);
 });
 
+test('calculateDeliveryEstimateRange adds $20 to $30 MXN delivery range without fixing a single fee', () => {
+  const estimate = calculateDeliveryEstimateRange(25500);
+  assert.equal(estimate.subtotalCents, 25500);
+  assert.equal(estimate.deliveryMinCents, WHATSAPP_DELIVERY_FEE_MIN_CENTS);
+  assert.equal(estimate.deliveryMaxCents, WHATSAPP_DELIVERY_FEE_MAX_CENTS);
+  assert.equal(estimate.estimatedMinCents, 27500);
+  assert.equal(estimate.estimatedMaxCents, 28500);
+});
+
+test('validateWhatsAppCartOrder blocks empty cart or missing delivery customer details', () => {
+  assert.equal(
+    validateWhatsAppCartOrder({
+      itemCount: 0,
+      customerName: 'Carlos',
+      customerPhone: '3312345678',
+      address: 'Poza Rica 10',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateWhatsAppCartOrder({
+      itemCount: 1,
+      customerName: '   ',
+      customerPhone: '3312345678',
+      address: 'Poza Rica 10',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateWhatsAppCartOrder({
+      itemCount: 1,
+      customerName: 'Carlos',
+      customerPhone: '123',
+      address: 'Poza Rica 10',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateWhatsAppCartOrder({
+      itemCount: 1,
+      customerName: 'Carlos',
+      customerPhone: '3312345678',
+      address: '  ',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateWhatsAppCartOrder({
+      itemCount: 2,
+      customerName: 'Carlos Pérez',
+      customerPhone: '33 1234 5678',
+      address: 'Poza Rica #120, San Pedrito, portón negro',
+    }).valid,
+    true
+  );
+});
+
+test('buildWhatsAppCartOrderMessage & Url include items, modifiers, notes, delivery range, estimate disclaimer, and customer data', () => {
+  const input = {
+    items: [
+      {
+        name: 'Alitas Barbachu',
+        qty: 2,
+        unitPriceCents: 13500,
+        modifiers: [
+          { name: 'Mango Habanero', priceCents: 0 },
+          { name: 'Aderezo Ranch extra', priceCents: 1500 },
+        ],
+        note: 'Bien doradas',
+      },
+      {
+        name: 'Michelada Sencilla',
+        qty: 1,
+        unitPriceCents: 9000,
+      },
+    ],
+    customerName: 'Sofía Ramírez',
+    customerPhone: '33 9876 5432',
+    address: 'Calle Revolución #450, Tlaquepaque, casa azul',
+    generalNote: 'Sin popote, timbre descompuesto',
+  };
+
+  const msg = buildWhatsAppCartOrderMessage(input);
+  assert.ok(msg.includes('*Servicio:* A domicilio'));
+  assert.ok(msg.includes('- 2x Alitas Barbachu ($270 MXN)'));
+  assert.ok(msg.includes('Mango Habanero · Aderezo Ranch extra (+$15)'));
+  assert.ok(msg.includes('Nota: Bien doradas'));
+  assert.ok(msg.includes('- 1x Michelada Sencilla ($90 MXN)'));
+  assert.ok(msg.includes('*Subtotal de productos:* $360 MXN'));
+  assert.ok(msg.includes('*Envío estimado (según zona):* $20 - $30 MXN'));
+  assert.ok(msg.includes('*Total estimado:* $380 - $390 MXN'));
+  assert.ok(msg.includes('confirma el costo exacto de envío según tu zona'));
+  assert.ok(msg.includes('Nombre: Sofía Ramírez'));
+  assert.ok(msg.includes('Teléfono: 33 9876 5432'));
+  assert.ok(msg.includes('Dirección / Referencia: Calle Revolución #450, Tlaquepaque, casa azul'));
+  assert.ok(msg.includes('Notas generales: Sin popote, timbre descompuesto'));
+
+  const url = buildWhatsAppCartOrderUrl(input);
+  assert.ok(url.startsWith('/api/pedir?t='));
+  assert.equal(url.includes('wa.me'), false);
+});

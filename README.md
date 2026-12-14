@@ -8,7 +8,7 @@ Sistema integral de **Punto de Venta (POS)** en tiempo real y **Menú Digital** 
 
 - `src/` — Código fuente de la aplicación (componentes, utilidades de POS, sincronización Firestore y pruebas unitarias `*.test.ts`).
 - `public/` — Iconos PWA (`favicon.ico`, `icon.svg`, `pwa-*.png`, `apple-touch-icon.png`, `og-image.png`), `manifest.json`, `robots.txt` y `sw-push.js`.
-- `api/` — Endpoint serverless `/api/pedir.js` para redirección segura a WhatsApp leyendo `WA_NUMBER` desde variables de entorno.
+- `api/` — Endpoint serverless `/api/pedir.js` para redirección segura a WhatsApp (pedidos a domicilio y consultas del menú) leyendo `WA_NUMBER` desde variables de entorno.
 - `android/` — Proyecto nativo Capacitor (`com.barbachu.pos`) conectado al build web (excluye `android/app/src/main/assets/public/`, `*.apk` y `*.aab` en Git).
 - `.github/workflows/` — Flujos de CI (`vite-ci.yml`, `codeql.yml`, `ui-check.yml`) con `npm ci`, caché de `npm` y acciones fijadas por SHA.
 - `.github/dependabot.yml` — Actualizaciones semanales automáticas para `npm` y `github-actions`.
@@ -33,6 +33,7 @@ Sistema integral de **Punto de Venta (POS)** en tiempo real y **Menú Digital** 
 - **`mesero`**: Comandero, Mapa de Mesas e Historial de cuentas sin acceso a caja, catálogo/precios, administración ni totales financieros.
 - **`cocina`**: Tablero KDS (Cocina y Barra) para preparar/marcar comandas sin acceso a comandero, caja, catálogo ni finanzas.
 - El permiso **`acceso-pos`** se valida tanto al iniciar sesión con PIN como en las reglas de seguridad de servidor (`firestore.rules`).
+- **Canal de clientes (solo WhatsApp):** El Menú Digital arma pedidos a domicilio y consultas exclusivamente por WhatsApp (`/api/pedir`). Las colecciones heredadas `digital_menu_orders` y `menu_order_status` están cerradas por completo (`allow read, write: if false;`) en `firestore.rules`.
 
 ---
 

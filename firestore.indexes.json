@@ -105,15 +105,6 @@
         { "fieldPath": "authorizedEmails", "arrayConfig": "CONTAINS" },
         { "fieldPath": "lastSeenAt", "order": "DESCENDING" }
       ]
-    },
-    {
-      "collectionGroup": "digital_menu_orders",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "source", "order": "ASCENDING" },
-        { "fieldPath": "status", "order": "ASCENDING" },
-        { "fieldPath": "createdAt", "order": "ASCENDING" }
-      ]
     }
   ],
   "fieldOverrides": []

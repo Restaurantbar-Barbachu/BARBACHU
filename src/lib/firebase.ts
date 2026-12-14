@@ -26,37 +26,6 @@ import {
   where,
   type Firestore,
 } from 'firebase/firestore';
-interface FirebaseAppletConfig {
-  apiKey: string;
-  authDomain: string;
-  projectId: string;
-  storageBucket: string;
-  messagingSenderId: string;
-  appId: string;
-  firestoreDatabaseId?: string;
-}
-
-const localAppletConfigModules = import.meta.glob<{ default?: Partial<FirebaseAppletConfig> }>(
-  '../../firebase-applet-config.json',
-  { eager: true }
-);
-const localAppletConfig: Partial<FirebaseAppletConfig> =
-  Object.values(localAppletConfigModules)[0]?.default ?? {};
-
-function readViteEnv(key: string): string | undefined {
-  return (import.meta as { env?: Record<string, string | undefined> }).env?.[key];
-}
-
-const firebaseConfig: FirebaseAppletConfig = {
-  apiKey: readViteEnv('VITE_FIREBASE_API_KEY') || localAppletConfig.apiKey || '',
-  authDomain: readViteEnv('VITE_FIREBASE_AUTH_DOMAIN') || localAppletConfig.authDomain || '',
-  projectId: readViteEnv('VITE_FIREBASE_PROJECT_ID') || localAppletConfig.projectId || '',
-  storageBucket: readViteEnv('VITE_FIREBASE_STORAGE_BUCKET') || localAppletConfig.storageBucket || '',
-  messagingSenderId: readViteEnv('VITE_FIREBASE_MESSAGING_SENDER_ID') || localAppletConfig.messagingSenderId || '',
-  appId: readViteEnv('VITE_FIREBASE_APP_ID') || localAppletConfig.appId || '',
-  firestoreDatabaseId:
-    readViteEnv('VITE_FIREBASE_FIRESTORE_DATABASE_ID') || localAppletConfig.firestoreDatabaseId,
-};
 import {
   buildFirestoreIndexedDbNames,
   evaluateRecoveryAction,

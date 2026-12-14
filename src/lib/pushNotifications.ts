@@ -1,10 +1,8 @@
 import { locationLabel } from '../core';
 import { formatMoney } from '../storage';
-import type { DigitalMenuOrder, Order } from '../types';
+import type { Order } from '../types';
 
 export type NotificationStationFilter = 'all' | 'cocina' | 'barra';
-
-export const MENU_ORDERS_BROADCAST_CHANNEL = 'barbachu_menu_orders';
 
 export interface PushNotificationPrefs {
   enabled: boolean;
@@ -21,8 +19,8 @@ export interface OrderPushPayload {
   orderNumber: number;
   location: string;
   priority: 'normal' | 'alta';
-  targetView: 'kitchen' | 'pos' | 'menu_orders';
-  source?: 'pos' | 'menu_digital';
+  targetView: 'kitchen' | 'pos';
+  source?: 'pos';
   url: string;
   requireInteraction: boolean;
 }
@@ -150,50 +148,6 @@ export function buildNewOrderNotificationPayload(
     url,
     requireInteraction: isHigh,
   };
-}
-
-export function buildDigitalMenuOrderNotificationPayload(
-  menuOrder: DigitalMenuOrder
-): OrderPushPayload {
-  const itemCount = menuOrder.items.reduce((sum, item) => sum + Math.max(1, item.qty || 1), 0);
-  const serviceName =
-    menuOrder.service === 'domicilio'
-      ? `Domicilio (${menuOrder.tableOrLocation})`
-      : menuOrder.service === 'para_llevar'
-        ? `Para llevar (${menuOrder.tableOrLocation})`
-        : menuOrder.tableOrLocation;
-
-  const title = `Menú Digital · Pedido de ${menuOrder.customerName}`;
-  const body = `${serviceName} · ${itemCount} art. · ${formatMoney(menuOrder.totalCents)}`;
-  const url = `/?view=pos&targetView=menu_orders&orderId=${encodeURIComponent(menuOrder.id)}`;
-
-  return {
-    title,
-    body,
-    tag: `barbachu-menu-order-${menuOrder.id}`,
-    orderId: menuOrder.id,
-    orderNumber: 0,
-    location: serviceName,
-    priority: 'alta',
-    targetView: 'menu_orders',
-    source: 'menu_digital',
-    url,
-    requireInteraction: true,
-  };
-}
-
-export async function notifyServiceWorkerMenuOrder(menuOrder: DigitalMenuOrder): Promise<void> {
-  if (typeof BroadcastChannel !== 'undefined') {
-    try {
-      const ch = new BroadcastChannel(MENU_ORDERS_BROADCAST_CHANNEL);
-      ch.postMessage({ type: 'NEW_MENU_ORDER', menuOrder });
-      ch.close();
-    } catch {
-      // Ignore broadcast channel failures
-    }
-  }
-  const payload = buildDigitalMenuOrderNotificationPayload(menuOrder);
-  await dispatchServiceWorkerNotification(payload, { messageType: 'NEW_MENU_ORDER' });
 }
 
 export function urlBase64ToUint8Array(base64String: string): Uint8Array {
@@ -345,7 +299,7 @@ export function playOrderAlertChime(isHighPriority = false): void {
 
 export async function dispatchServiceWorkerNotification(
   payload: OrderPushPayload,
-  options?: { messageType?: 'NEW_ORDER_ALERT' | 'NEW_MENU_ORDER' | 'TEST_PUSH_NOTIFICATION' }
+  options?: { messageType?: 'NEW_ORDER_ALERT' | 'TEST_PUSH_NOTIFICATION' }
 ): Promise<{ deliveredVia: 'sw-message' | 'sw-registration' | 'window-notification' | 'none' }> {
   const perm = getBrowserNotificationPermission();
   if (perm !== 'granted') {

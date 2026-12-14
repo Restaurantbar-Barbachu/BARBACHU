@@ -50,7 +50,6 @@ test('cocina role only sees Kitchen KDS without comandero, tables, cash, invento
   assert.equal(views.reports, false);
   assert.equal(views.admin, false);
   assert.equal(caps.canViewFinancials, false);
-  assert.equal(caps.canManageDigitalOrders, false);
 });
 
 test('revoking acceso-pos disables all non-admin operational views', () => {

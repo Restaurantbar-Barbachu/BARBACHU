@@ -14,7 +14,6 @@ export interface PosRoleViewCapabilities {
   canEditCatalog: boolean;
   canQuickStock: boolean;
   canViewFinancials: boolean;
-  canManageDigitalOrders: boolean;
   canApplyDiscount: boolean;
   canCancelOrders: boolean;
   canCollectPayment: boolean;
@@ -49,7 +48,6 @@ export function resolvePosRoleCapabilities(
       canEditCatalog: false,
       canQuickStock: false,
       canViewFinancials: false,
-      canManageDigitalOrders: false,
       canApplyDiscount: false,
       canCancelOrders: false,
       canCollectPayment: false,
@@ -71,7 +69,6 @@ export function resolvePosRoleCapabilities(
       canEditCatalog: true,
       canQuickStock: true,
       canViewFinancials: true,
-      canManageDigitalOrders: true,
       canApplyDiscount: true,
       canCancelOrders: true,
       canCollectPayment: true,
@@ -111,7 +108,6 @@ export function resolvePosRoleCapabilities(
     canEditCatalog: false,
     canQuickStock: false,
     canViewFinancials,
-    canManageDigitalOrders: role === 'caja' || (role === 'mesero' && canTakeOrders),
     canApplyDiscount: role === 'caja' && Boolean(perms.canApplyDiscount),
     canCancelOrders: role === 'caja' && Boolean(perms.canCancelOrders),
     canCollectPayment: role === 'caja' && canCollectPayment,

@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   CheckCircle2,
-  ClipboardList,
   Clock,
   MapPin,
   Minus,
@@ -16,24 +15,18 @@ import {
 } from 'lucide-react';
 import { RESTAURANT_MENU_SECTIONS } from '../data/restaurantMenu';
 import {
-  DigitalMenuOrder,
-  DigitalMenuServiceType,
   MenuItemData,
   MenuSectionConfig,
-  OrderItem,
   OrderItemModifier,
   SoftProduct,
 } from '../types';
 import { BarbachuLogo } from './BarbachuLogo';
 import { ProductModifiers } from './ProductModifiers';
-import { OrderStatusView } from './OrderStatusView';
 import { testConnection } from '../lib/firebase';
 import {
-  fsSubmitDigitalMenuOrder,
   subscribePublicMenuProducts,
   subscribePublicMenuSections,
 } from '../lib/firestoreSync';
-import { notifyServiceWorkerMenuOrder } from '../lib/pushNotifications';
 import { formatMoney } from '../storage';
 import { PWAInstallButton } from './PwaControls';
 import { SwipeToDeleteRow } from './SwipeToDeleteRow';
@@ -41,7 +34,9 @@ import { useDialogA11y } from '../hooks/useDialogA11y';
 import { setActiveOrderDraftState } from '../utils/swUpdate';
 import {
   buildSyncedMenuSections,
+  buildWhatsAppCartOrderUrl,
   buildWhatsAppOrderUrl,
+  calculateDeliveryEstimateRange,
   extractLiveNuevosItems,
   inferMenuItemStation,
   matchesMenuItemFilter,
@@ -50,6 +45,7 @@ import {
   MENU_QUICK_FILTERS,
   parseMenuPriceToCents,
   preloadDefaultCatalogMetadata,
+  validateWhatsAppCartOrder,
   type MenuQuickFilter,
 } from '../utils/menuSync';
 import {
@@ -74,24 +70,9 @@ interface MenuCartEntry {
   extraCents: number;
   modifiers: OrderItemModifier[];
   note: string;
-  station: 'cocina' | 'barra';
-  productKey: string;
-}
-
-interface TrackedOrderSnapshot {
-  orderId: string;
-  summary: {
-    folio: string;
-    customerName: string;
-    service: DigitalMenuServiceType;
-    tableOrLocation: string;
-    totalCents: number;
-    itemCount: number;
-  };
 }
 
 const NUEVOS_CACHE_KEY = 'barbachu_menu_nuevos_cache_v1';
-const LAST_ORDER_TRACK_KEY = 'barbachu_last_order_status_v1';
 
 function loadCachedNuevos(): MenuItemData[] {
   if (typeof window === 'undefined') return [];
@@ -102,34 +83,6 @@ function loadCachedNuevos(): MenuItemData[] {
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
-  }
-}
-
-function loadTrackedOrder(): TrackedOrderSnapshot | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(LAST_ORDER_TRACK_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.orderId === 'string' && parsed.orderId) {
-      return parsed as TrackedOrderSnapshot;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function saveTrackedOrder(snapshot: TrackedOrderSnapshot | null): void {
-  if (typeof window === 'undefined') return;
-  try {
-    if (snapshot) {
-      window.localStorage.setItem(LAST_ORDER_TRACK_KEY, JSON.stringify(snapshot));
-    } else {
-      window.localStorage.removeItem(LAST_ORDER_TRACK_KEY);
-    }
-  } catch {
-    // Ignore storage quota errors
   }
 }
 
@@ -160,14 +113,9 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
 
   const [customerName, setCustomerName] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
-  const [orderService, setOrderService] = useState<DigitalMenuServiceType>('mesa');
-  const [tableOrLocation, setTableOrLocation] = useState<string>('Mesa 1');
+  const [deliveryAddress, setDeliveryAddress] = useState<string>('');
   const [orderNote, setOrderNote] = useState<string>('');
-  const [submittingOrder, setSubmittingOrder] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-
-  const [trackedOrder, setTrackedOrder] = useState<TrackedOrderSnapshot | null>(() => loadTrackedOrder());
-  const [viewMode, setViewMode] = useState<'menu' | 'status'>('menu');
 
   const headerRef = useRef<HTMLElement>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -295,7 +243,6 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
   };
 
   useEffect(() => {
-    if (viewMode !== 'menu') return;
     const handleScroll = () => {
       setIsBarStuck(window.scrollY > 180);
 
@@ -322,7 +269,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, [chips, viewMode]);
+  }, [chips]);
 
   const handleScrollToSection = (id: string) => {
     setActiveChip(id);
@@ -342,7 +289,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
     }
   };
 
-  const getWhatsAppUrl = (item?: MenuItemData) => buildWhatsAppOrderUrl(item);
+  const getWhatsAppInquiryUrl = () => buildWhatsAppOrderUrl();
 
   const cartItemsCount = useMemo(
     () => cartEntries.reduce((sum, entry) => sum + entry.qty, 0),
@@ -356,6 +303,11 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
         0
       ),
     [cartEntries]
+  );
+
+  const deliveryEstimate = useMemo(
+    () => calculateDeliveryEstimateRange(cartTotalCents),
+    [cartTotalCents]
   );
 
   const showToast = (msg: string) => {
@@ -401,9 +353,6 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
 
     const basePriceCents = parseMenuPriceToCents(item.price, item.priceCents);
     if (basePriceCents <= 0) return;
-    const rawLiveKey = item.id.startsWith('live-') ? item.id.slice(5) : '';
-    const productKey = item.productKey || MENU_ITEM_TO_PRODUCT_KEY[item.id] || rawLiveKey || item.id;
-    const station = inferMenuItemStation(item);
 
     const modifiers = flattenSelectedModifiers(selectedModifierGroups, modifierSelections);
     const extraCents = calculateExtraModifiersCents(selectedModifierGroups, modifierSelections);
@@ -426,8 +375,6 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
           extraCents,
           modifiers,
           note: cleanNote,
-          station,
-          productKey,
         },
       ];
     });
@@ -436,6 +383,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
   };
 
   const handleUpdateCartEntryQty = (entryKey: string, delta: number) => {
+    setSubmitError(null);
     setCartEntries((prev) =>
       prev
         .map((e) => (e.entryKey === entryKey ? { ...e, qty: e.qty + delta } : e))
@@ -451,88 +399,67 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
   };
 
   const handleRemoveCartEntry = (entryKey: string) => {
+    setSubmitError(null);
     setCartEntries((prev) => prev.filter((e) => e.entryKey !== entryKey));
   };
 
-  const handleSubmitDigitalOrder = async (e: React.FormEvent) => {
+  const whatsappOrderPreviewUrl = useMemo(() => {
+    if (cartEntries.length === 0) return '';
+    return buildWhatsAppCartOrderUrl({
+      items: cartEntries.map((entry) => ({
+        name: entry.item.name,
+        qty: entry.qty,
+        unitPriceCents: entry.basePriceCents + entry.extraCents,
+        modifiers: entry.modifiers,
+        note: entry.note,
+      })),
+      customerName,
+      customerPhone,
+      address: deliveryAddress,
+      generalNote: orderNote,
+    });
+  }, [cartEntries, customerName, customerPhone, deliveryAddress, orderNote]);
+
+  const handleSendWhatsAppOrder = (e: React.FormEvent) => {
     e.preventDefault();
-    if (submittingOrder || cartEntries.length === 0) return;
-    const cleanName = customerName.trim();
-    if (!cleanName) {
-      setSubmitError('Por favor escribe tu nombre para identificar el pedido.');
+    const validation = validateWhatsAppCartOrder({
+      itemCount: cartEntries.length,
+      customerName,
+      customerPhone,
+      address: deliveryAddress,
+    });
+    if (!validation.valid) {
+      setSubmitError(validation.error);
       return;
     }
-    if (orderService === 'domicilio') {
-      if (!customerPhone.trim()) {
-        setSubmitError('Ingresa un teléfono de contacto para envío a domicilio.');
-        return;
-      }
-      if (!tableOrLocation.trim()) {
-        setSubmitError('Ingresa la dirección o referencia de entrega.');
-        return;
-      }
-    }
 
-    const orderItems: OrderItem[] = cartEntries.map((entry, idx) => ({
-      key: entry.productKey,
-      name: entry.item.name,
-      priceCents: entry.basePriceCents,
-      qty: entry.qty,
-      note: entry.note.trim(),
-      ...(entry.modifiers.length > 0 ? { modifiers: entry.modifiers } : {}),
-      lineId: `${entry.productKey}-${idx}`,
-      station: entry.station,
-      itemStatus: 'pending',
-    }));
-
-    const resolvedLocation =
-      orderService === 'para_llevar'
-        ? 'Mostrador'
-        : tableOrLocation.trim() || (orderService === 'mesa' ? 'Mesa 1' : 'Domicilio');
-
-    const totalItemsCount = cartEntries.reduce((sum, entry) => sum + entry.qty, 0);
-
-    setSubmittingOrder(true);
     setSubmitError(null);
-    try {
-      const created: DigitalMenuOrder = await fsSubmitDigitalMenuOrder({
-        customerName: cleanName,
-        customerPhone: customerPhone.trim() || undefined,
-        service: orderService,
-        tableOrLocation: resolvedLocation,
-        note: orderNote.trim() || undefined,
-        items: orderItems,
-        totalCents: cartTotalCents,
+    const targetUrl =
+      whatsappOrderPreviewUrl ||
+      buildWhatsAppCartOrderUrl({
+        items: cartEntries.map((entry) => ({
+          name: entry.item.name,
+          qty: entry.qty,
+          unitPriceCents: entry.basePriceCents + entry.extraCents,
+          modifiers: entry.modifiers,
+          note: entry.note,
+        })),
+        customerName,
+        customerPhone,
+        address: deliveryAddress,
+        generalNote: orderNote,
       });
-      await notifyServiceWorkerMenuOrder(created).catch(() => undefined);
 
-      const snapshot: TrackedOrderSnapshot = {
-        orderId: created.id,
-        summary: {
-          folio: created.id.slice(-6).toUpperCase(),
-          customerName: created.customerName,
-          service: created.service,
-          tableOrLocation: created.tableOrLocation,
-          totalCents: created.totalCents,
-          itemCount: totalItemsCount,
-        },
-      };
-      setTrackedOrder(snapshot);
-      saveTrackedOrder(snapshot);
-      setCartEntries([]);
-      setOrderNote('');
-      setIsCartOpen(false);
-      setViewMode('status');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (err) {
-      setSubmitError(
-        err instanceof Error && err.message
-          ? err.message
-          : 'No se pudo enviar tu pedido. Intenta de nuevo o usa WhatsApp.'
-      );
-    } finally {
-      setSubmittingOrder(false);
-    }
+    const link = document.createElement('a');
+    link.href = targetUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer nofollow';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    showToast('Abriendo WhatsApp con tu pedido preparado');
   };
 
   const renderCartFormBody = (context: 'sidebar' | 'modal') => {
@@ -543,22 +470,17 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
             <ShoppingBag className="w-5 h-5" />
           </div>
           <p className="text-xs text-[rgba(240,230,211,0.78)] leading-relaxed px-2">
-            Toca cualquier platillo o bebida de la carta para personalizarlo y armar tu pedido digital.
+            Toca cualquier platillo o bebida del menú para elegir sus modificadores y armar tu pedido a domicilio por WhatsApp.
           </p>
-          <a
-            href={getWhatsAppUrl()}
-            target="_blank"
-            rel="noopener noreferrer nofollow"
-            className="inline-flex items-center justify-center min-h-[42px] px-4 rounded-xl bg-[#25d366]/15 hover:bg-[#25d366]/25 border border-[#25d366]/40 text-[#25d366] font-bold text-xs transition-colors"
-          >
-            ¿Prefieres atención por chat? WhatsApp
-          </a>
+          <p className="text-[11px] text-[#e8d090]/85 px-2">
+            Costo de envío estimado: $20 – $30 MXN según tu zona (se confirma por WhatsApp).
+          </p>
         </div>
       );
     }
 
     return (
-      <form onSubmit={(e) => void handleSubmitDigitalOrder(e)} className="space-y-4">
+      <form onSubmit={handleSendWhatsAppOrder} noValidate className="space-y-4">
         {context === 'modal' && (
           <p className="sm:hidden text-[11px] text-[rgba(240,230,211,0.72)]">
             Desliza un artículo a la izquierda para eliminarlo rápidamente.
@@ -567,7 +489,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
 
         <div
           className={`space-y-2 overflow-y-auto pr-1 ${
-            context === 'sidebar' ? 'max-h-[280px]' : 'max-h-40'
+            context === 'sidebar' ? 'max-h-[260px]' : 'max-h-40'
           }`}
         >
           {cartEntries.map((entry) => {
@@ -647,44 +569,11 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
         </div>
 
         <div className="space-y-2.5 text-xs">
-          <div>
-            <label className="block text-[rgba(240,230,211,0.78)] font-semibold mb-1">
-              Tipo de servicio
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: 'mesa', label: 'En Mesa' },
-                  { id: 'para_llevar', label: 'Para Llevar' },
-                  { id: 'domicilio', label: 'Domicilio' },
-                ] as Array<{ id: DigitalMenuServiceType; label: string }>
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => {
-                    setOrderService(opt.id);
-                    if (opt.id === 'mesa' && !tableOrLocation.startsWith('Mesa')) {
-                      setTableOrLocation('Mesa 1');
-                    } else if (opt.id === 'para_llevar') {
-                      setTableOrLocation('Mostrador');
-                    } else if (
-                      opt.id === 'domicilio' &&
-                      (tableOrLocation.startsWith('Mesa') || tableOrLocation === 'Mostrador')
-                    ) {
-                      setTableOrLocation('');
-                    }
-                  }}
-                  className={`min-h-[40px] rounded-xl border font-bold transition-colors ${
-                    orderService === opt.id
-                      ? 'bg-[#c8a84b] border-[#c8a84b] text-[#0a0a0b]'
-                      : 'bg-white/[0.05] border-white/10 text-white hover:bg-white/[0.1]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+          <div className="px-3 py-2 rounded-xl bg-[#c8a84b]/12 border border-[#c8a84b]/35 flex items-center justify-between gap-2">
+            <span className="font-semibold text-[#e8d090]">Servicio: A domicilio</span>
+            <span className="text-[11px] text-[rgba(240,230,211,0.82)] tabular-nums">
+              Envío $20–$30 MXN
+            </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -699,78 +588,59 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                 id={`menu-customer-name-${context}`}
                 required
                 maxLength={80}
-                placeholder="Ej. Carlos"
+                placeholder="Ej. Carlos Pérez"
                 value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
+                onChange={(e) => {
+                  setCustomerName(e.target.value);
+                  if (submitError) setSubmitError(null);
+                }}
                 className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b]/80 border border-white/15 text-white focus:outline-none focus:border-[#c8a84b]"
               />
             </div>
 
-            {orderService === 'mesa' ? (
-              <div>
-                <label
-                  htmlFor={`menu-table-select-${context}`}
-                  className="block text-[rgba(240,230,211,0.78)] font-semibold mb-1"
-                >
-                  Mesa / Barra
-                </label>
-                <select
-                  id={`menu-table-select-${context}`}
-                  value={tableOrLocation}
-                  onChange={(e) => setTableOrLocation(e.target.value)}
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b]/80 border border-white/15 text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
-                >
-                  {[
-                    ...Array.from({ length: 8 }, (_, i) => `Mesa ${i + 1}`),
-                    'Barra Exterior',
-                    'Barra Interior',
-                  ].map((loc) => (
-                    <option key={loc} value={loc}>
-                      {loc}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <div>
-                <label
-                  htmlFor={`menu-customer-phone-${context}`}
-                  className="block text-[rgba(240,230,211,0.78)] font-semibold mb-1"
-                >
-                  Teléfono {orderService === 'domicilio' ? '*' : '(opcional)'}
-                </label>
-                <input
-                  id={`menu-customer-phone-${context}`}
-                  type="tel"
-                  maxLength={30}
-                  placeholder="33 1234 5678"
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b]/80 border border-white/15 text-white focus:outline-none focus:border-[#c8a84b]"
-                />
-              </div>
-            )}
-          </div>
-
-          {orderService === 'domicilio' && (
             <div>
               <label
-                htmlFor={`menu-delivery-address-${context}`}
+                htmlFor={`menu-customer-phone-${context}`}
                 className="block text-[rgba(240,230,211,0.78)] font-semibold mb-1"
               >
-                Dirección y referencias *
+                Teléfono *
               </label>
               <input
-                id={`menu-delivery-address-${context}`}
+                id={`menu-customer-phone-${context}`}
+                type="tel"
                 required
-                maxLength={40}
-                placeholder="Calle, número y colonia"
-                value={tableOrLocation}
-                onChange={(e) => setTableOrLocation(e.target.value)}
+                maxLength={30}
+                placeholder="33 1234 5678"
+                value={customerPhone}
+                onChange={(e) => {
+                  setCustomerPhone(e.target.value);
+                  if (submitError) setSubmitError(null);
+                }}
                 className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b]/80 border border-white/15 text-white focus:outline-none focus:border-[#c8a84b]"
               />
             </div>
-          )}
+          </div>
+
+          <div>
+            <label
+              htmlFor={`menu-delivery-address-${context}`}
+              className="block text-[rgba(240,230,211,0.78)] font-semibold mb-1"
+            >
+              Dirección y referencias *
+            </label>
+            <input
+              id={`menu-delivery-address-${context}`}
+              required
+              maxLength={180}
+              placeholder="Calle, número, colonia y referencias"
+              value={deliveryAddress}
+              onChange={(e) => {
+                setDeliveryAddress(e.target.value);
+                if (submitError) setSubmitError(null);
+              }}
+              className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b]/80 border border-white/15 text-white focus:outline-none focus:border-[#c8a84b]"
+            />
+          </div>
 
           <div>
             <label
@@ -791,27 +661,49 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
         </div>
 
         {submitError && (
-          <div className="p-3 rounded-xl bg-[#e05252]/15 border border-[#e05252]/40 text-xs text-[#e05252]">
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-[#e05252]/15 border border-[#e05252]/40 text-xs text-[#e05252]"
+          >
             {submitError}
           </div>
         )}
 
         <div className="pt-2 border-t border-white/10 space-y-2.5">
-          <div className="flex items-center justify-between text-sm font-bold text-white tabular-nums">
-            <span>Total ({cartItemsCount})</span>
-            <span className="text-[#e8d090] text-lg">
-              {formatMoney(cartTotalCents)} MXN
-            </span>
+          <div className="space-y-1.5 text-xs tabular-nums">
+            <div className="flex items-center justify-between text-[rgba(240,230,211,0.84)]">
+              <span>Subtotal de productos ({cartItemsCount})</span>
+              <span className="font-semibold text-white">
+                {formatMoney(deliveryEstimate.subtotalCents)} MXN
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-[rgba(240,230,211,0.84)]">
+              <span>Envío estimado (según zona)</span>
+              <span className="font-semibold text-[#e8d090]">
+                {formatMoney(deliveryEstimate.deliveryMinCents)} – {formatMoney(deliveryEstimate.deliveryMaxCents)} MXN
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-sm font-bold text-white pt-1 border-t border-white/[0.08]">
+              <span>Total estimado</span>
+              <span className="text-[#e8d090] text-base">
+                {formatMoney(deliveryEstimate.estimatedMinCents)} – {formatMoney(deliveryEstimate.estimatedMaxCents)} MXN
+              </span>
+            </div>
           </div>
-          <p className="text-[11px] text-[rgba(240,230,211,0.7)] leading-snug">
-            Envía directo a cocina y barra (el pago se realiza al entregar o en caja).
+
+          <p className="text-[11px] text-[rgba(240,230,211,0.72)] leading-snug">
+            El total es estimado. El restaurante confirma costo exacto de envío por zona, precio final, disponibilidad y tiempo de entrega por WhatsApp.
           </p>
+
           <button
             type="submit"
-            disabled={submittingOrder}
-            className="w-full min-h-[48px] rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-sm transition-colors disabled:opacity-60"
+            disabled={cartEntries.length === 0}
+            className="w-full min-h-[48px] rounded-2xl bg-[#25d366] hover:bg-[#20b858] text-[#0a0a0b] font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
           >
-            {submittingOrder ? 'Enviando pedido al POS...' : 'Enviar Pedido al POS'}
+            <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 shrink-0" aria-hidden="true">
+              <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.39 1.26 4.82L2 22l5.4-1.42a9.9 9.9 0 0 0 4.64 1.18h.01c5.46 0 9.91-4.45 9.91-9.91C21.96 6.45 17.5 2 12.04 2Zm5.8 14.07c-.24.68-1.4 1.3-1.93 1.37-.5.07-1.1.1-1.77-.11a16 16 0 0 1-1.6-.59c-2.8-1.21-4.63-4.04-4.77-4.23-.14-.18-1.14-1.52-1.14-2.9s.72-2.06.97-2.34c.25-.28.55-.35.73-.35h.53c.17 0 .4-.03.62.48.24.56.8 1.95.87 2.09.07.14.12.3.02.49-.1.18-.15.3-.3.46-.14.16-.3.36-.43.48-.14.14-.3.29-.13.57.17.28.76 1.25 1.63 2.03 1.12 1 2.06 1.3 2.34 1.45.28.14.44.12.6-.07.17-.19.72-.84.91-1.13.19-.28.38-.23.63-.14.26.1 1.64.77 1.92.91.28.14.47.21.54.33.07.12.07.68-.17 1.36Z" />
+            </svg>
+            <span>Pedir por WhatsApp</span>
           </button>
         </div>
       </form>
@@ -895,7 +787,6 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
         <button
           type="button"
           onClick={() => {
-            setViewMode('menu');
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
           className="text-[#e8d090] font-semibold tracking-wide flex items-center gap-2 min-w-0 flex-1 text-left"
@@ -907,20 +798,6 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
         </button>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {trackedOrder && (
-            <button
-              type="button"
-              onClick={() => setViewMode((m) => (m === 'status' ? 'menu' : 'status'))}
-              className={`min-h-[40px] px-3 py-1.5 rounded-xl border font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
-                viewMode === 'status'
-                  ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b]'
-                  : 'bg-[#c8a84b]/15 hover:bg-[#c8a84b]/25 text-[#e8d090] border-[#c8a84b]/40'
-              }`}
-            >
-              <ClipboardList className="w-3.5 h-3.5 shrink-0" />
-              <span>{viewMode === 'status' ? 'Ver Carta' : 'Estado de Pedido'}</span>
-            </button>
-          )}
           <PWAInstallButton compact />
           {onSwitchToPos && (
             <button
@@ -937,21 +814,7 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 pb-10" id="main">
-        {viewMode === 'status' && trackedOrder ? (
-          <div className="pt-6">
-            <OrderStatusView
-              orderId={trackedOrder.orderId}
-              initialSummary={trackedOrder.summary}
-              onBackToMenu={() => setViewMode('menu')}
-              onStartNewOrder={() => {
-                setTrackedOrder(null);
-                saveTrackedOrder(null);
-                setViewMode('menu');
-              }}
-            />
-          </div>
-        ) : (
-          <div className="lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start">
+        <div className="lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start">
             {/* Left / Main Menu Column */}
             <div className="lg:col-span-8 min-w-0">
               {/* Hero Section */}
@@ -1304,17 +1167,17 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
 
             {/* Desktop Sticky Cart Sidebar */}
             <aside
-              aria-label="Tu Pedido Digital"
+              aria-label="Tu Pedido a Domicilio"
               className="hidden lg:block lg:col-span-4 lg:sticky lg:top-[84px] mt-6"
             >
               <div className="p-5 rounded-[24px] bg-[#161618]/92 border border-white/12 shadow-[0_18px_40px_rgba(0,0,0,0.45)] space-y-4">
                 <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
                   <div>
                     <h2 className="font-serif font-bold text-xl text-[#f0e6d3]">
-                      Tu Pedido Digital
+                      Tu Pedido a Domicilio
                     </h2>
                     <p className="text-xs text-[rgba(240,230,211,0.75)]">
-                      Directo al POS y cocina de Barbachu.
+                      Arma tu orden y envíala por WhatsApp.
                     </p>
                   </div>
                   {cartItemsCount > 0 && (
@@ -1328,7 +1191,6 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
               </div>
             </aside>
           </div>
-        )}
       </main>
 
       {/* Non-intrusive Add Toast */}
@@ -1361,13 +1223,13 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
         )}
       </AnimatePresence>
 
-      {/* Mobile Compact Bottom CTA Bar + Desktop WhatsApp FAB */}
+      {/* Mobile Compact Bottom Cart Trigger + Floating WhatsApp Inquiry CTA */}
       <div className="fixed right-3 sm:right-5 bottom-[calc(14px+env(safe-area-inset-bottom,0px))] z-40 flex items-center justify-end gap-2 max-w-[calc(100vw-1.5rem)]">
-        {cartItemsCount > 0 && viewMode === 'menu' && (
+        {cartItemsCount > 0 && (
           <button
             type="button"
             onClick={() => setIsCartOpen(true)}
-            aria-label="Abrir tu pedido para enviar al POS"
+            aria-label="Abrir tu pedido para pedir por WhatsApp"
             className="lg:hidden flex items-center gap-2 min-h-[46px] px-4 py-2.5 rounded-full bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-xs shadow-[0_12px_28px_rgba(0,0,0,0.55)] active:scale-95 transition-transform duration-150 tabular-nums"
           >
             <ShoppingBag className="w-4 h-4 shrink-0" />
@@ -1377,16 +1239,16 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
           </button>
         )}
         <a
-          href={getWhatsAppUrl()}
+          href={getWhatsAppInquiryUrl()}
           target="_blank"
           rel="noopener noreferrer nofollow"
-          aria-label="Pedir por WhatsApp"
+          aria-label="Consultar por WhatsApp"
           className="fab flex items-center gap-2 min-h-[46px] px-4 py-2.5 rounded-full bg-[#25d366] text-[#0a0a0b] font-bold text-xs shadow-[0_12px_28px_rgba(0,0,0,0.55)] hover:scale-[1.03] active:scale-95 transition-transform duration-150"
         >
-          <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 shrink-0">
+          <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 shrink-0" aria-hidden="true">
             <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.39 1.26 4.82L2 22l5.4-1.42a9.9 9.9 0 0 0 4.64 1.18h.01c5.46 0 9.91-4.45 9.91-9.91C21.96 6.45 17.5 2 12.04 2Zm5.8 14.07c-.24.68-1.4 1.3-1.93 1.37-.5.07-1.1.1-1.77-.11a16 16 0 0 1-1.6-.59c-2.8-1.21-4.63-4.04-4.77-4.23-.14-.18-1.14-1.52-1.14-2.9s.72-2.06.97-2.34c.25-.28.55-.35.73-.35h.53c.17 0 .4-.03.62.48.24.56.8 1.95.87 2.09.07.14.12.3.02.49-.1.18-.15.3-.3.46-.14.16-.3.36-.43.48-.14.14-.3.29-.13.57.17.28.76 1.25 1.63 2.03 1.12 1 2.06 1.3 2.34 1.45.28.14.44.12.6-.07.17-.19.72-.84.91-1.13.19-.28.38-.23.63-.14.26.1 1.64.77 1.92.91.28.14.47.21.54.33.07.12.07.68-.17 1.36Z" />
           </svg>
-          <span>Pedir por WhatsApp</span>
+          <span>Consultar por WhatsApp</span>
         </a>
       </div>
 
@@ -1544,19 +1406,11 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                       </>
                     )}
 
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={getWhatsAppUrl(selectedItem)}
-                        target="_blank"
-                        rel="noopener noreferrer nofollow"
-                        className="flex-1 min-h-[42px] rounded-xl bg-[#25d366] hover:bg-[#20b858] text-[#0a0a0b] font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        Pedir por WhatsApp
-                      </a>
+                    <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setSelectedItem(null)}
-                        className="min-h-[42px] px-4 rounded-xl text-xs font-semibold text-[rgba(240,230,211,0.82)] hover:bg-white/[0.06] border border-white/10 transition-colors"
+                        className="w-full sm:w-auto min-h-[42px] px-4 rounded-xl text-xs font-semibold text-[rgba(240,230,211,0.82)] hover:bg-white/[0.06] border border-white/10 transition-colors"
                       >
                         Cerrar
                       </button>
@@ -1600,10 +1454,10 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                         id="menu-cart-sheet-title"
                         className="font-serif font-bold text-xl text-[#f0e6d3]"
                       >
-                        Tu Pedido Digital
+                        Tu Pedido a Domicilio
                       </h2>
                       <p className="text-xs text-[rgba(240,230,211,0.75)]">
-                        Se envía directo al sistema POS y cocina de Barbachu.
+                        Arma tu orden y envíala por WhatsApp.
                       </p>
                     </div>
                     <button

@@ -141,10 +141,143 @@ export function inferMenuItemStation(item: Pick<MenuItemData, 'group' | 'name'>)
   return 'cocina';
 }
 
+export const WHATSAPP_DELIVERY_FEE_MIN_CENTS = 2000;
+export const WHATSAPP_DELIVERY_FEE_MAX_CENTS = 3000;
+
+export interface DeliveryEstimateRange {
+  subtotalCents: number;
+  deliveryMinCents: number;
+  deliveryMaxCents: number;
+  estimatedMinCents: number;
+  estimatedMaxCents: number;
+}
+
+export interface WhatsAppCartOrderLine {
+  name: string;
+  qty: number;
+  unitPriceCents: number;
+  modifiers?: ReadonlyArray<{ name: string; priceCents: number }>;
+  note?: string;
+}
+
+export interface WhatsAppCartOrderInput {
+  items: ReadonlyArray<WhatsAppCartOrderLine>;
+  customerName: string;
+  customerPhone: string;
+  address: string;
+  generalNote?: string;
+}
+
+export function calculateDeliveryEstimateRange(subtotalCents: number): DeliveryEstimateRange {
+  const safeSubtotal = Math.max(0, Math.round(Number(subtotalCents) || 0));
+  return {
+    subtotalCents: safeSubtotal,
+    deliveryMinCents: WHATSAPP_DELIVERY_FEE_MIN_CENTS,
+    deliveryMaxCents: WHATSAPP_DELIVERY_FEE_MAX_CENTS,
+    estimatedMinCents: safeSubtotal + WHATSAPP_DELIVERY_FEE_MIN_CENTS,
+    estimatedMaxCents: safeSubtotal + WHATSAPP_DELIVERY_FEE_MAX_CENTS,
+  };
+}
+
+export function validateWhatsAppCartOrder(input: {
+  itemCount: number;
+  customerName: string;
+  customerPhone: string;
+  address: string;
+}): { valid: true; error: null } | { valid: false; error: string } {
+  if (!Number.isFinite(input.itemCount) || input.itemCount <= 0) {
+    return {
+      valid: false,
+      error: 'Agrega al menos un platillo o bebida a tu pedido antes de enviarlo por WhatsApp.',
+    };
+  }
+  if (!input.customerName.trim()) {
+    return {
+      valid: false,
+      error: 'Por favor escribe tu nombre para identificar tu pedido.',
+    };
+  }
+  const phoneDigits = input.customerPhone.replace(/\D/g, '');
+  if (!input.customerPhone.trim() || phoneDigits.length < 8) {
+    return {
+      valid: false,
+      error: 'Ingresa un teléfono de contacto válido para confirmar tu envío.',
+    };
+  }
+  if (!input.address.trim()) {
+    return {
+      valid: false,
+      error: 'Ingresa la dirección y referencias de entrega a domicilio.',
+    };
+  }
+  return { valid: true, error: null };
+}
+
+export function buildWhatsAppCartOrderMessage(input: WhatsAppCartOrderInput): string {
+  const subtotalCents = input.items.reduce(
+    (sum, item) => sum + Math.max(0, Math.round(item.unitPriceCents)) * Math.max(1, Math.round(item.qty)),
+    0
+  );
+  const estimate = calculateDeliveryEstimateRange(subtotalCents);
+
+  const lines: string[] = [
+    'Hola Barbachu, quiero hacer un pedido a domicilio:',
+    '',
+    '*Servicio:* A domicilio',
+    '',
+    '*Productos:*',
+  ];
+
+  for (const item of input.items) {
+    const qty = Math.max(1, Math.round(item.qty));
+    const lineCents = Math.max(0, Math.round(item.unitPriceCents)) * qty;
+    lines.push(`- ${qty}x ${item.name.trim()} (${formatMenuPrice(lineCents)} MXN)`);
+
+    if (item.modifiers && item.modifiers.length > 0) {
+      const modSummary = item.modifiers
+        .map((m) =>
+          m.priceCents > 0 ? `${m.name} (+${formatMenuPrice(m.priceCents)})` : m.name
+        )
+        .join(' · ');
+      lines.push(`  • Modificadores: ${modSummary}`);
+    }
+
+    const cleanItemNote = item.note?.trim();
+    if (cleanItemNote) {
+      lines.push(`  • Nota: ${cleanItemNote}`);
+    }
+  }
+
+  lines.push(
+    '',
+    `*Subtotal de productos:* ${formatMenuPrice(estimate.subtotalCents)} MXN`,
+    `*Envío estimado (según zona):* ${formatMenuPrice(estimate.deliveryMinCents)} - ${formatMenuPrice(estimate.deliveryMaxCents)} MXN`,
+    `*Total estimado:* ${formatMenuPrice(estimate.estimatedMinCents)} - ${formatMenuPrice(estimate.estimatedMaxCents)} MXN`,
+    '(Total estimado: el restaurante confirma el costo exacto de envío según tu zona, precio final, disponibilidad y tiempo de entrega por WhatsApp.)',
+    '',
+    '*Datos de entrega:*',
+    `Nombre: ${input.customerName.trim()}`,
+    `Teléfono: ${input.customerPhone.trim()}`,
+    `Dirección / Referencia: ${input.address.trim()}`
+  );
+
+  const cleanGeneralNote = input.generalNote?.trim();
+  if (cleanGeneralNote) {
+    lines.push(`Notas generales: ${cleanGeneralNote}`);
+  }
+
+  return lines.join('\n').slice(0, 1800);
+}
+
+export function buildWhatsAppCartOrderUrl(input: WhatsAppCartOrderInput): string {
+  const msg = buildWhatsAppCartOrderMessage(input);
+  return `/api/pedir?t=${encodeURIComponent(msg)}`;
+}
+
 export function buildWhatsAppOrderUrl(item?: Pick<MenuItemData, 'name' | 'price'> | null): string {
   const msg = item
-    ? `Hola, quiero pedir: ${item.name} (${item.price} MXN)`
-    : 'Hola, quiero hacer un pedido';
+    ? `Hola Barbachu, tengo una consulta sobre: ${item.name} (${item.price} MXN)`
+    : 'Hola Barbachu, quiero consultar sobre el menú';
   return `/api/pedir?t=${encodeURIComponent(msg)}`;
 }
 

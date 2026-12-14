@@ -208,9 +208,16 @@ assert.ok(!listGuardBlock.includes('existing().authorizedEmails is list'), 'canL
 assert.ok(rulesText.includes('function canGetWorkspaceDoc()'), 'Rules must define canGetWorkspaceDoc() so non-admin tx.get on missing docs does not crash');
 assert.ok(rulesText.includes('resource == null || canReadWorkspaceDoc()'), 'canGetWorkspaceDoc must handle resource == null safely');
 assert.ok(rulesText.includes('listVal.size() <= 50'), 'Email whitelist must support up to 50 authorized staff emails');
-assert.ok(rulesText.includes('match /digital_menu_orders/{orderId}'), 'Rules must harden /digital_menu_orders/{orderId}');
-assert.ok(rulesText.includes("data.source == 'menu_digital'"), 'Digital menu order rules must enforce source == menu_digital');
-assert.ok(rulesText.includes("incoming().status == 'pending_pos'"), 'Digital menu orders created publicly must start in pending_pos');
+const digitalMenuOrdersBlock = rulesText.slice(
+  rulesText.indexOf('match /digital_menu_orders/{orderId}'),
+  rulesText.indexOf('match /menu_sections/{sectionId}')
+);
+assert.ok(
+  digitalMenuOrdersBlock.includes('allow read, write: if false;'),
+  '/digital_menu_orders/{orderId} must be completely denied (allow read, write: if false;)'
+);
+assert.ok(!rulesText.includes('isValidDigitalMenuOrder'), 'Rules must not leave active digital_menu_orders create schemas');
+assert.ok(!rulesText.includes('pending_pos'), 'Rules must not allow pending_pos customer orders');
 assert.ok(rulesText.includes("'maxStock'"), 'Inventory rules must validate optional maxStock threshold');
 assert.ok(
   rulesText.includes("!('ownerUid' in existing()) && isAdmin()"),
@@ -219,11 +226,12 @@ assert.ok(
 assert.ok(rulesText.includes('isValidProductModifierGroups'), 'Products must validate bounded modifierGroups schema');
 assert.ok(rulesText.includes('existing().soldOut == true'), 'Sold-out menu products must remain readable so MenuView shows Agotado badge');
 assert.ok(rulesText.includes('match /menu_sections/{sectionId}'), 'Rules must define /menu_sections/{sectionId} for dynamic catalog');
-assert.ok(rulesText.includes('match /menu_order_status/{orderId}'), 'Rules must define PII-free /menu_order_status/{orderId}');
+const menuOrderStatusBlock = rulesText.slice(rulesText.indexOf('match /menu_order_status/{orderId}'));
 assert.ok(
-  rulesText.slice(rulesText.indexOf('match /menu_order_status/{orderId}')).includes('allow list: if false;'),
-  'Public order status collection must forbid list queries to prevent scraping'
+  menuOrderStatusBlock.includes('allow read, write: if false;'),
+  '/menu_order_status/{orderId} must be completely denied (allow read, write: if false;)'
 );
+assert.ok(!rulesText.includes('isValidPublicOrderStatus'), 'Rules must not leave active public order status tracker schemas');
 assert.ok(
   !rulesText.includes('isAdminEmail('),
   'Rules must not hardcode personal admin emails; admin identity must come from /admins/{uid}'

@@ -34,7 +34,6 @@ import {
   Search,
   Server,
   Settings,
-  ShoppingBag,
   Sparkles,
   Tag,
   Trash2,
@@ -45,7 +44,6 @@ import {
 } from 'lucide-react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
-  DigitalMenuOrder,
   FullPosState,
   ModifierScope,
   Order,
@@ -77,6 +75,7 @@ import { DeviceSyncModal } from './DeviceSyncModal';
 import { FirestoreSyncIndicator } from './FirestoreSyncIndicator';
 import { FirestoreHealthBanner } from './FirestoreHealthBanner';
 import { PushNotificationsModal } from './PushNotificationsModal';
+import { QuickStockControlModal } from './QuickStockControlModal';
 import { PWAInstallButton } from './PwaControls';
 import { useOnlineStatus } from '../hooks/usePwaStatus';
 import { useFirestoreSyncStatus } from '../hooks/useFirestoreSyncStatus';
@@ -126,7 +125,7 @@ const OrderHistoryView = lazyWithRetry(
   'OrderHistoryView'
 );
 import { ToastNotification } from './ToastNotification';
-import { securePosApi, type OrderToastEvent, type ToastVariant } from '../lib/securePosApi';
+import type { OrderToastEvent, ToastVariant } from '../lib/securePosApi';
 import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -147,12 +146,11 @@ import {
   fsDeleteProduct,
   fsFetchSalesPage,
   fsSaveProduct,
-  fsUpdateDigitalMenuOrderStatus,
   fsUpdateStaffPin,
   fsVerifyAnyAdminPinFromFirestore,
-  subscribeDigitalMenuOrders,
   subscribeFirestoreSyncPulse,
   subscribePosWorkspace,
+  subscribeShiftSalesWindow,
   fsFetchAuditLogsPage,
   fsFetchInventoryMovementsPage,
   fsFetchStaffClockPage,
@@ -342,14 +340,11 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const [isDeviceModalOpen, setIsDeviceModalOpen] = useState<boolean>(false);
   const [isPushModalOpen, setIsPushModalOpen] = useState<boolean>(false);
   const [isNavDrawerOpen, setIsNavDrawerOpen] = useState<boolean>(false);
-  const [digitalMenuOrders, setDigitalMenuOrders] = useState<DigitalMenuOrder[]>([]);
-  const [isMenuOrdersModalOpen, setIsMenuOrdersModalOpen] = useState<boolean>(false);
   const [showQuickStockModal, setShowQuickStockModal] = useState<boolean>(false);
   const soldOutCount = useMemo(() => (state.products || []).filter((p) => p.soldOut).length, [state.products]);
-  const [processingMenuOrderId, setProcessingMenuOrderId] = useState<string | null>(null);
   const pendingNotificationOrderRef = useRef<{
     orderId: string;
-    targetView: 'kitchen' | 'pos' | 'menu_orders';
+    targetView: 'kitchen' | 'pos';
   } | null>(null);
 
 
@@ -394,7 +389,6 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
         setEmployeeAuthenticated(false);
         setIsSessionLocked(false);
         setPinPadMode(null);
-        setDigitalMenuOrders([]);
       }
     });
     return () => unsub();
@@ -657,7 +651,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     };
   }, [view, firebaseUser, workspaceAuthorized, cloudBooting]);
 
-  // Subscribe to incoming orders submitted by customers from the digital menu
+  // Subscribe to sales within the active/recent shift window across midnight boundaries
   useEffect(() => {
     const activeUser = firebaseUserRef.current;
     if (
@@ -835,30 +829,11 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     canViewAdmin,
     canQuickStock,
     canViewFinancials,
-    canManageDigitalOrders,
     canApplyDiscount,
     canCancelOrders,
     canCollectPayment,
     canCashCut,
   } = roleCaps;
-
-  // Subscribe to incoming customer orders from the digital menu (hidden/disabled for cocina-only sessions)
-  useEffect(() => {
-    if (employeeAuthenticated && !canManageDigitalOrders) {
-      setDigitalMenuOrders([]);
-      return;
-    }
-    if (!authReady || !firebaseUserUid || !workspaceAuthorized || !posAccessAllowed || cloudBooting) {
-      return;
-    }
-    const unsub = subscribeDigitalMenuOrders(
-      (orders) => setDigitalMenuOrders(orders),
-      (err) => {
-        console.warn('Digital menu orders listener notice:', err.message);
-      }
-    );
-    return () => unsub();
-  }, [authReady, firebaseUserUid, workspaceAuthorized, posAccessAllowed, cloudBooting, employeeAuthenticated, canManageDigitalOrders]);
 
   // Domain Hooks: Order Lifecycle & Inventory Management
   const {
@@ -1101,11 +1076,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   ]);
 
   const handleNotificationNavigation = useCallback(
-    ({ orderId, targetView }: { orderId: string; targetView: 'kitchen' | 'pos' | 'menu_orders' }) => {
-      if (targetView === 'menu_orders') {
-        setIsMenuOrdersModalOpen(true);
-        return;
-      }
+    ({ orderId, targetView }: { orderId: string; targetView: 'kitchen' | 'pos' }) => {
       if (targetView === 'pos' && canViewPos) {
         if (orderId) {
           const matched = state.orders.find((o) => o.id === orderId && o.status !== 'closed');
@@ -1133,15 +1104,10 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     const params = new URLSearchParams(window.location.search);
     const notifOrderId = params.get('orderId');
     const notifView = params.get('targetView');
-    if (notifOrderId || notifView === 'kitchen' || notifView === 'pos' || notifView === 'menu_orders') {
+    if (notifOrderId || notifView === 'kitchen' || notifView === 'pos') {
       pendingNotificationOrderRef.current = {
         orderId: notifOrderId || '',
-        targetView:
-          notifView === 'menu_orders'
-            ? 'menu_orders'
-            : notifView === 'pos'
-            ? 'pos'
-            : 'kitchen',
+        targetView: notifView === 'pos' ? 'pos' : 'kitchen',
       };
     }
   }, []);
@@ -1150,10 +1116,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   useEffect(() => {
     const pending = pendingNotificationOrderRef.current;
     if (!pending || !firebaseUser || !workspaceAuthorized) return;
-    if (pending.targetView === 'menu_orders') {
-      pendingNotificationOrderRef.current = null;
-      setIsMenuOrdersModalOpen(true);
-    } else if (pending.targetView === 'pos' && pending.orderId) {
+    if (pending.targetView === 'pos' && pending.orderId) {
       const matched = state.orders.find((o) => o.id === pending.orderId && o.status !== 'closed');
       if (matched) {
         pendingNotificationOrderRef.current = null;
@@ -1177,7 +1140,6 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     sendTestAlert: sendTestPushAlert,
   } = useOrderPushNotifications({
     orders: state.orders,
-    digitalMenuOrders,
     workspaceReady: Boolean(firebaseUser && workspaceAuthorized && !cloudBooting),
     defaultTargetView: canViewKitchen ? 'kitchen' : 'pos',
     onNotifyToast: notify,
@@ -1949,152 +1911,6 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     setActivePreCheckOrder(order);
   }, []);
 
-  const handleAcceptDigitalMenuOrder = useCallback(
-    async (menuOrder: DigitalMenuOrder) => {
-      if (processingMenuOrderId) return;
-      setProcessingMenuOrderId(menuOrder.id);
-      try {
-        let service: ServiceType = 'mesa';
-        let loc = '1';
-        const rawLoc = (menuOrder.tableOrLocation || '').trim();
-        const lowerLoc = rawLoc.toLowerCase();
-        if (menuOrder.service === 'para_llevar') {
-          service = 'para_llevar';
-          loc = '0';
-        } else if (menuOrder.service === 'domicilio') {
-          service = 'domicilio';
-          loc = '0';
-        } else if (lowerLoc.includes('barra exterior')) {
-          service = 'barra_exterior';
-          loc = '1';
-        } else if (lowerLoc.includes('barra interior')) {
-          service = 'barra_interior';
-          loc = '1';
-        } else {
-          const numMatch = rawLoc.match(/(\d+)/);
-          loc = numMatch ? numMatch[1] : '1';
-        }
-
-        const now = new Date().toISOString();
-        const noteParts = [
-          `Menú Digital · ${menuOrder.customerName}`,
-          menuOrder.customerPhone ? `Tel: ${menuOrder.customerPhone}` : '',
-          menuOrder.note || '',
-        ].filter(Boolean);
-
-        const newOrder: Order = {
-          id: uid(),
-          number: state.nextOrderNumber,
-          service,
-          location: loc,
-          table: loc,
-          waiter: state.activeUser.name,
-          note: noteParts.join(' · '),
-          digitalMenuOrderId: menuOrder.id,
-          items: menuOrder.items.map((it, idx) => ({
-            ...it,
-            lineId: it.lineId || `${it.key}-${idx}`,
-            itemStatus: 'pending',
-          })),
-          totalCents: menuOrder.totalCents,
-          discountCents: 0,
-          priority: 'normal',
-          status: 'sent',
-          paid: false,
-          createdAt: now,
-          updatedAt: now,
-          ...(service === 'domicilio'
-            ? {
-                delivery: {
-                  name: menuOrder.customerName,
-                  phone: menuOrder.customerPhone || '',
-                  address: menuOrder.tableOrLocation,
-                },
-              }
-            : {}),
-        };
-
-        const auditEntry: AuditLogEntry = {
-          id: uid(),
-          at: now,
-          user: state.activeUser.name,
-          action: 'Pedido Menú Digital aceptado',
-          detail: `${menuOrder.customerName} (${menuOrder.tableOrLocation}) · Comanda #${newOrder.number}`,
-        };
-
-        const res = await securePosApi.saveOrder(newOrder, true, auditEntry, {
-          firebaseUser,
-          authorizedEmails,
-          isOnline,
-          onConfirmedToast: handleConfirmedToast,
-        });
-
-        if (res.status === 'confirmed' || res.status === 'queued') {
-          const finalNum = typeof res.data === 'number' ? res.data : newOrder.number;
-          const savedOrder: Order = { ...newOrder, number: finalNum };
-          setState((prev) => ({
-            ...prev,
-            orders: [...prev.orders, savedOrder],
-            nextOrderNumber: Math.max(prev.nextOrderNumber + 1, finalNum + 1),
-            audit: [...prev.audit, auditEntry],
-          }));
-          setDigitalMenuOrders((prev) => prev.filter((o) => o.id !== menuOrder.id));
-          void fsUpdateDigitalMenuOrderStatus(
-            menuOrder.id,
-            'accepted',
-            state.activeUser.name,
-            savedOrder.id
-          ).catch(() => undefined);
-          if (digitalMenuOrders.length <= 1) {
-            setIsMenuOrdersModalOpen(false);
-          }
-          notify(
-            `Pedido de ${menuOrder.customerName} enviado a Cocina/Barra (#${finalNum}).`,
-            'confirmed'
-          );
-        } else {
-          notify(res.error || 'No se pudo aceptar el pedido del menú digital.', 'error');
-        }
-      } finally {
-        setProcessingMenuOrderId(null);
-      }
-    },
-    [
-      authorizedEmails,
-      digitalMenuOrders.length,
-      firebaseUser,
-      handleConfirmedToast,
-      isOnline,
-      notify,
-      processingMenuOrderId,
-      state.activeUser.name,
-      state.nextOrderNumber,
-    ]
-  );
-
-  const handleRejectDigitalMenuOrder = useCallback(
-    async (menuOrder: DigitalMenuOrder) => {
-      if (processingMenuOrderId) return;
-      setProcessingMenuOrderId(menuOrder.id);
-      try {
-        await fsUpdateDigitalMenuOrderStatus(menuOrder.id, 'rejected', state.activeUser.name);
-        setDigitalMenuOrders((prev) => prev.filter((o) => o.id !== menuOrder.id));
-        if (digitalMenuOrders.length <= 1) {
-          setIsMenuOrdersModalOpen(false);
-        }
-        notify(`Pedido de ${menuOrder.customerName} rechazado.`, 'info');
-      } catch (err) {
-        notify(
-          `Error al rechazar pedido: ${err instanceof Error ? err.message : 'Sin permisos'}`,
-          'error'
-        );
-      } finally {
-        setProcessingMenuOrderId(null);
-      }
-    },
-    [digitalMenuOrders.length, notify, processingMenuOrderId, state.activeUser.name]
-  );
-
   const todaySalesCount = useMemo(() => {
     const todayStr = toLocalDateKey(new Date());
     return state.sales.filter((s) => toLocalDateKey(s.paidAt) === todayStr).length;
@@ -2172,7 +1988,6 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   useDialogA11y(isNavDrawerOpen, () => setIsNavDrawerOpen(false));
   useDialogA11y(showModifiersModal, closeModifiersModal);
   useDialogA11y(manualItemModalOpen, () => setManualItemModalOpen(false));
-  useDialogA11y(isMenuOrdersModalOpen, () => setIsMenuOrdersModalOpen(false));
 
   const secondaryInstanceBanner = posTabState.isSecondary ? (
     <div
@@ -2606,19 +2421,6 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               inFlightLabels={firestoreInFlightLabels}
               onOpenDetails={() => setIsDeviceModalOpen(true)}
             />
-            {canManageDigitalOrders && digitalMenuOrders.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setIsMenuOrdersModalOpen(true)}
-                className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-xs font-bold border bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] border-[#e8d090] transition-colors whitespace-nowrap shrink-0 min-h-[36px] tabular-nums shadow-md"
-                title="Pedidos nuevos entrantes desde el Menú Digital"
-                aria-label={`${digitalMenuOrders.length} pedidos nuevos del menú digital`}
-              >
-                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">Menú</span>
-                <span>({digitalMenuOrders.length})</span>
-              </button>
-            )}
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
@@ -2671,36 +2473,6 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           <FirestoreHealthBanner health={firestoreHealth} className="mb-4" />
           {secondaryInstanceBanner && (
             <div className="mb-4">{secondaryInstanceBanner}</div>
-          )}
-          {canManageDigitalOrders && digitalMenuOrders.length > 0 && (
-            <div className="mb-4 p-4 rounded-2xl bg-gradient-to-r from-[#c8a84b]/25 via-[#1e222b] to-[#16191f] border border-[#c8a84b]/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-[#c8a84b]/20 text-[#e8d090] flex items-center justify-center shrink-0">
-                  <ShoppingBag className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <h4 className="text-sm font-bold text-white flex flex-wrap items-center gap-2">
-                    <span>Pedido(s) Nuevo(s) desde Menú Digital</span>
-                    <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-[#c8a84b] text-[#0a0a0b] tabular-nums">
-                      {digitalMenuOrders.length} por confirmar
-                    </span>
-                  </h4>
-                  <p className="text-xs text-[#eed889] mt-0.5 truncate">
-                    {digitalMenuOrders
-                      .slice(0, 3)
-                      .map((mo) => `${mo.customerName} (${mo.tableOrLocation})`)
-                      .join(' · ')}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsMenuOrdersModalOpen(true)}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] text-xs font-bold transition-colors shadow-md whitespace-nowrap"
-              >
-                Revisar y Enviar a Cocina →
-              </button>
-            </div>
           )}
           {/* VIEW 1: DASHBOARD */}
           {view === 'dashboard' && (
@@ -4810,146 +4582,6 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
         onChangeStationFilter={setPushStationFilter}
         onSendTestAlert={sendTestPushAlert}
       />
-
-      {/* Incoming Digital Menu Orders Modal */}
-      {canManageDigitalOrders && isMenuOrdersModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="digital-menu-orders-title"
-          className="fixed inset-0 z-[105] ios-scrim flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
-          onClick={() => setIsMenuOrdersModalOpen(false)}
-        >
-          <div
-            className="ios-glass-modal w-full max-w-xl rounded-[28px] p-5 sm:p-6 space-y-4 text-left my-auto max-h-[90dvh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-[#c8a84b]/20 border border-[#c8a84b]/45 text-[#e8d090] flex items-center justify-center shrink-0">
-                  <ShoppingBag className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3
-                    id="digital-menu-orders-title"
-                    className="font-serif font-bold text-lg text-white"
-                  >
-                    Pedidos Entrantes del Menú Digital ({digitalMenuOrders.length})
-                  </h3>
-                  <p className="text-xs text-[rgba(240,230,211,0.72)]">
-                    Confirma para crear la comanda en POS y enviarla a Cocina/Barra KDS.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsMenuOrdersModalOpen(false)}
-                aria-label="Cerrar pedidos del menú digital"
-                className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {digitalMenuOrders.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[rgba(240,230,211,0.72)]">
-                No hay pedidos pendientes desde el menú digital en este momento.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {digitalMenuOrders.map((mo) => {
-                  const busy = processingMenuOrderId === mo.id;
-                  return (
-                    <div
-                      key={mo.id}
-                      className="p-4 rounded-2xl bg-[#0a0a0b]/80 border border-[#c8a84b]/35 space-y-3 text-xs"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <div className="font-serif font-bold text-base text-white">
-                            {mo.customerName}
-                          </div>
-                          <div className="text-[#e8d090] font-semibold">
-                            {mo.service === 'mesa'
-                              ? `Mesa / Barra: ${mo.tableOrLocation}`
-                              : mo.service === 'para_llevar'
-                              ? 'Para Llevar (Mostrador)'
-                              : `Domicilio: ${mo.tableOrLocation}`}
-                            {mo.customerPhone ? ` · Tel: ${mo.customerPhone}` : ''}
-                          </div>
-                          {mo.note && (
-                            <p className="text-[rgba(240,230,211,0.78)] mt-1 italic">
-                              Nota: "{mo.note}"
-                            </p>
-                          )}
-                        </div>
-                        <span className="font-mono font-bold text-base text-[#25d366] tabular-nums">
-                          {formatMoney(mo.totalCents)}
-                        </span>
-                      </div>
-
-                      <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10 space-y-2">
-                        {mo.items.map((it, idx) => {
-                          const mods = it.modifiers || it.modificadores || [];
-                          return (
-                            <div key={it.lineId || `${it.key}-${idx}`} className="flex justify-between gap-2">
-                              <div className="min-w-0">
-                                <span className="text-[#f0e6d3] font-medium block">
-                                  {it.qty} × {it.name}
-                                </span>
-                                {mods.length > 0 && (
-                                  <span className="block text-[11px] text-[#e8d090]/90 mt-0.5">
-                                    {mods
-                                      .map((m) =>
-                                        m.priceCents > 0
-                                          ? `+ ${m.name} (${formatMoney(m.priceCents)})`
-                                          : `+ ${m.name}`
-                                      )
-                                      .join(' · ')}
-                                  </span>
-                                )}
-                                {it.note && (
-                                  <span className="block text-[11px] text-[rgba(240,230,211,0.75)] italic mt-0.5">
-                                    Nota: {it.note}
-                                  </span>
-                                )}
-                              </div>
-                              <span className="font-mono text-[#e8d090] tabular-nums shrink-0">
-                                {formatMoney(lineTotalCents(it))}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleAcceptDigitalMenuOrder(mo)}
-                          className="flex-1 min-h-[44px] px-4 rounded-2xl bg-[#25d366] hover:bg-[#20b858] text-[#0a0a0b] font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
-                        >
-                          <Check className="w-4 h-4" />
-                          {busy ? 'Procesando...' : 'Aceptar y Enviar a Cocina'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleRejectDigitalMenuOrder(mo)}
-                          className="min-h-[44px] px-4 rounded-2xl bg-[#e05252]/15 hover:bg-[#e05252]/30 text-[#e05252] border border-[#e05252]/35 font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                          Rechazar
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* Unified Product / Cart Item Modifiers Modal */}
       {(() => {

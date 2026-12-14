@@ -1,6 +1,6 @@
 import React, { useState, useEffect, Component, ErrorInfo, ReactNode, Suspense } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { OfflineIndicator } from './components/PwaControls';
+import { OfflineIndicator, SwUpdateBanner } from './components/PwaControls';
 const MenuView = lazyWithRetry(
   () => import('./components/MenuView').then((m) => ({ default: m.MenuView })),
   'MenuView'
