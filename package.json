@@ -14,7 +14,7 @@
     "android:open": "npx cap open android"
   },
   "dependencies": {
-    "@capacitor/android": "8.4.3",
+    "@capacitor/android": "9.1.1",
     "@capacitor/app": "8.1.2",
     "@capacitor/core": "8.4.3",
     "@capacitor/splash-screen": "8.0.2",
