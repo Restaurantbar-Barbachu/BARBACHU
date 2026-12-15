@@ -267,4 +267,11 @@ assert.ok(
   rulesText.slice(rulesText.indexOf('match /admins/{adminUid}'), rulesText.indexOf('match /pos_config/{configId}')).includes('!exists(posConfigMainPath())'),
   '/admins/{adminUid} create must allow virgin workspace initialization only when pos_config/main does not yet exist'
 );
+assert.ok(
+  rulesText.slice(rulesText.indexOf('match /orders/{orderId}'), rulesText.indexOf('match /sales/{saleId}')).includes('hasPosAccess()') &&
+    rulesText.slice(rulesText.indexOf('match /sales/{saleId}'), rulesText.indexOf('match /shifts/{shiftId}')).includes('hasPosAccess()') &&
+    rulesText.slice(rulesText.indexOf('match /shifts/{shiftId}'), rulesText.indexOf('match /inventory/{itemId}')).includes('hasPosAccess()') &&
+    rulesText.slice(rulesText.indexOf('match /pos_terminals/{terminalId}'), rulesText.indexOf('match /digital_menu_orders/{orderId}')).includes('hasPosAccess()'),
+  'Orders, sales, shifts, and pos_terminals must enforce server-side hasPosAccess()'
+);
 

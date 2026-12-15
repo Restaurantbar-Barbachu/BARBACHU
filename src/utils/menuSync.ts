@@ -312,16 +312,21 @@ export function buildWhatsAppCartOrderMessage(input: WhatsAppCartOrderInput): st
     : trimmed.slice(0, WHATSAPP_ORDER_MESSAGE_MAX_CHARS - marker.length - 1) + '\n' + marker;
 }
 
+export const WHATSAPP_DIRECT_BASE_URL = 'https://wa.me/523314456850';
+export const WHATSAPP_DIRECT_DEFAULT_URL =
+  'https://wa.me/523314456850?text=Hola%2C%20quiero%20hacer%20un%20pedido%20a%20domicilio%20en%20Barbachu.';
+
 export function buildWhatsAppCartOrderUrl(input: WhatsAppCartOrderInput): string {
   const msg = buildWhatsAppCartOrderMessage(input);
-  return `/api/pedir?t=${encodeURIComponent(msg)}`;
+  return `${WHATSAPP_DIRECT_BASE_URL}?text=${encodeURIComponent(msg)}`;
 }
 
 export function buildWhatsAppOrderUrl(item?: Pick<MenuItemData, 'name' | 'price'> | null): string {
-  const msg = item
-    ? `Hola Barbachu, tengo una consulta sobre: ${item.name} (${item.price} MXN)`
-    : 'Hola Barbachu, quiero consultar sobre el menú';
-  return `/api/pedir?t=${encodeURIComponent(msg)}`;
+  if (!item) {
+    return WHATSAPP_DIRECT_DEFAULT_URL;
+  }
+  const msg = `Hola Barbachu, tengo una consulta sobre: ${item.name} (${item.price} MXN)`;
+  return `${WHATSAPP_DIRECT_BASE_URL}?text=${encodeURIComponent(msg)}`;
 }
 
 function mapSoftProductToLiveMenuItem(p: SoftProduct, sectionLabel?: string): MenuItemData {

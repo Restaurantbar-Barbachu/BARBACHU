@@ -550,19 +550,21 @@ service cloud.firestore {
       allow delete: if isValidId(productId) && isAdmin();
     }
 
-    // Live Orders & KDS (roles validated server-side: admin, caja, mesero, cocina)
+    // Live Orders & KDS (roles & acceso-pos validated server-side: admin, caja, mesero, cocina)
     match /orders/{orderId} {
       allow get: if isValidId(orderId) && canGetWorkspaceDoc() && hasPosAccess();
       allow list: if canListWorkspaceDoc() && hasPosAccess();
       allow create: if isValidId(orderId) &&
+        hasPosAccess() &&
         hasPosRole(['admin', 'caja', 'mesero']) &&
+        hasPosPerm('canTakeOrders') &&
         isValidOrder(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (isAdmin() || (incoming().paid == false && incoming().discountCents == 0));
       allow update: if isValidId(orderId) &&
-        isVerified() &&
+        hasPosAccess() &&
         isValidOrder(incoming()) &&
         incoming().ownerUid == existing().ownerUid &&
         incoming().createdAt == existing().createdAt &&
@@ -589,7 +591,9 @@ service cloud.firestore {
       allow get: if isValidId(saleId) && canGetWorkspaceDoc() && hasPosAccess();
       allow list: if canListWorkspaceDoc() && hasPosAccess();
       allow create: if isValidId(saleId) &&
+        hasPosAccess() &&
         hasPosRole(['admin', 'caja']) &&
+        hasPosPerm('canCollectPayment') &&
         isValidSale(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().paidAt == request.time;
@@ -601,17 +605,19 @@ service cloud.firestore {
       allow delete: if isValidId(saleId) && isAdmin();
     }
 
-    // Cash Shifts (opened/cut/updated ONLY by cashier / admin)
+    // Cash Shifts (opened/cut/updated ONLY by cashier / admin with active acceso-pos)
     match /shifts/{shiftId} {
       allow get: if isValidId(shiftId) && canGetWorkspaceDoc() && hasPosAccess();
       allow list: if canListWorkspaceDoc() && hasPosAccess();
       allow create: if isValidId(shiftId) &&
+        hasPosAccess() &&
         hasPosRole(['admin', 'caja']) &&
+        (hasPosPerm('canCollectPayment') || hasPosPerm('canCashShiftCut')) &&
         isValidShift(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().openedAt == request.time;
       allow update: if isValidId(shiftId) &&
-        isVerified() &&
+        hasPosAccess() &&
         isValidShift(incoming()) &&
         incoming().ownerUid == existing().ownerUid &&
         incoming().openedAt == existing().openedAt &&
@@ -640,7 +646,7 @@ service cloud.firestore {
         incoming().ownerUid == request.auth.uid &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(itemId) &&
-        isVerified() &&
+        hasPosAccess() &&
         isValidInventoryItem(incoming()) &&
         (
           (!('ownerUid' in existing()) && isAdmin() && incoming().ownerUid == request.auth.uid) ||
@@ -718,8 +724,8 @@ service cloud.firestore {
 
     // Connected employee terminals & multi-device sync heartbeats
     match /pos_terminals/{terminalId} {
-      allow get: if isValidId(terminalId) && canGetWorkspaceDoc();
-      allow list: if canListWorkspaceDoc();
+      allow get: if isValidId(terminalId) && canGetWorkspaceDoc() && hasPosAccess();
+      allow list: if canListWorkspaceDoc() && hasPosAccess();
       allow create: if isValidId(terminalId) &&
         hasPosAccess() &&
         isValidTerminalSession(incoming()) &&

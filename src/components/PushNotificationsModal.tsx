@@ -22,6 +22,8 @@ interface PushNotificationsModalProps {
   onEnableNotifications: () => Promise<boolean>;
   onToggleEnabled: () => Promise<void>;
   onToggleSound: () => void;
+  onToggleStatusSound?: () => void;
+  onTestSound?: () => void;
   onChangeStationFilter: (station: NotificationStationFilter) => void;
   onSendTestAlert: () => Promise<void>;
 }
@@ -35,6 +37,8 @@ export const PushNotificationsModal: React.FC<PushNotificationsModalProps> = ({
   onEnableNotifications,
   onToggleEnabled,
   onToggleSound,
+  onToggleStatusSound,
+  onTestSound,
   onChangeStationFilter,
   onSendTestAlert,
 }) => {
@@ -84,7 +88,7 @@ export const PushNotificationsModal: React.FC<PushNotificationsModalProps> = ({
                 Alertas Push de Pedidos
               </h3>
               <p className="text-xs text-[rgba(240,230,211,0.72)]">
-                Notificaciones del Service Worker cuando llega una nueva comanda al POS o un pedido desde el menú digital.
+                Notificaciones del Service Worker y alertas sonoras cuando llega una nueva comanda o cambia de estado en cocina y barra.
               </p>
             </div>
           </div>
@@ -182,9 +186,9 @@ export const PushNotificationsModal: React.FC<PushNotificationsModalProps> = ({
                 <VolumeX className="w-4 h-4 text-[rgba(240,230,211,0.66)] shrink-0" />
               )}
               <div>
-                <div className="font-bold text-white">Timbre sonoro de cocina</div>
+                <div className="font-bold text-white">Timbre sonoro en KDS y POS</div>
                 <div className="text-[11px] text-[rgba(240,230,211,0.68)]">
-                  Reproduce un tono al recibir un pedido nuevo
+                  Reproduce un tono al recibir un pedido nuevo o de prioridad alta
                 </div>
               </div>
             </div>
@@ -200,6 +204,28 @@ export const PushNotificationsModal: React.FC<PushNotificationsModalProps> = ({
               {prefs.soundEnabled ? 'Con sonido' : 'Silencio'}
             </button>
           </div>
+
+          {onToggleStatusSound && (
+            <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/[0.04] border border-white/10">
+              <div>
+                <div className="font-bold text-white">Audio en cambios de estado</div>
+                <div className="text-[11px] text-[rgba(240,230,211,0.68)]">
+                  Avisa con tonos distintos cuando pasa a Preparación, Listo o Servido
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onToggleStatusSound}
+                className={`min-h-[38px] px-3.5 rounded-xl font-bold border transition-colors shrink-0 ${
+                  prefs.soundOnStatusChange
+                    ? 'bg-[#c8a84b]/20 border-[#c8a84b] text-[#e8d090]'
+                    : 'bg-white/[0.06] border-white/15 text-[rgba(240,230,211,0.74)]'
+                }`}
+              >
+                {prefs.soundOnStatusChange ? 'Activo' : 'Apagado'}
+              </button>
+            </div>
+          )}
 
           <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2">
             <label htmlFor="push-station-filter" className="block font-bold text-white">
@@ -221,12 +247,21 @@ export const PushNotificationsModal: React.FC<PushNotificationsModalProps> = ({
 
         {/* Actions */}
         <div className="flex flex-col sm:flex-row gap-2 pt-1">
+          {onTestSound && (
+            <button
+              type="button"
+              onClick={onTestSound}
+              className="min-h-[44px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Volume2 className="w-3.5 h-3.5 text-[#e8d090]" /> Probar Sonido
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void onSendTestAlert()}
             className="flex-1 min-h-[44px] px-4 rounded-2xl bg-[#173c34] hover:bg-[#28584c] border border-[#c8a84b]/40 text-[#e8d090] font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
           >
-            <Send className="w-3.5 h-3.5" /> Enviar Alerta de Prueba
+            <Send className="w-3.5 h-3.5" /> Alerta Push
           </button>
           <button
             type="button"

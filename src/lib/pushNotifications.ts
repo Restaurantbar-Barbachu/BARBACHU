@@ -1,12 +1,13 @@
 import { locationLabel } from '../core';
 import { formatMoney } from '../storage';
-import type { Order } from '../types';
+import type { Order, OrderStatus } from '../types';
 
 export type NotificationStationFilter = 'all' | 'cocina' | 'barra';
 
 export interface PushNotificationPrefs {
   enabled: boolean;
   soundEnabled: boolean;
+  soundOnStatusChange: boolean;
   stationFilter: NotificationStationFilter;
   notifyLocalOrders: boolean;
 }
@@ -32,6 +33,7 @@ const PUSH_PREFS_STORAGE_KEY = 'barbachu.pos.push_prefs.v1';
 export const DEFAULT_PUSH_PREFS: PushNotificationPrefs = {
   enabled: true,
   soundEnabled: true,
+  soundOnStatusChange: true,
   stationFilter: 'all',
   notifyLocalOrders: true,
 };
@@ -49,6 +51,10 @@ export function loadPushPrefs(storage?: Storage): PushNotificationPrefs {
         typeof parsed.soundEnabled === 'boolean'
           ? parsed.soundEnabled
           : DEFAULT_PUSH_PREFS.soundEnabled,
+      soundOnStatusChange:
+        typeof parsed.soundOnStatusChange === 'boolean'
+          ? parsed.soundOnStatusChange
+          : DEFAULT_PUSH_PREFS.soundOnStatusChange,
       stationFilter:
         parsed.stationFilter === 'cocina' || parsed.stationFilter === 'barra'
           ? parsed.stationFilter
@@ -109,6 +115,59 @@ export function detectNewlyArrivedOrders(
   }
 
   return arrived;
+}
+
+export interface OrderStatusTransition {
+  order: Order;
+  previousStatus: OrderStatus;
+  nextStatus: OrderStatus;
+}
+
+export function formatOrderStatusTransitionLabel(status: OrderStatus): string {
+  switch (status) {
+    case 'sent':
+      return 'Recibida';
+    case 'preparing':
+      return 'En preparación';
+    case 'ready':
+      return 'Lista para entregar';
+    case 'served':
+      return 'Servida en mesa';
+    case 'delivered':
+      return 'Entregada';
+    case 'closed':
+      return 'Cerrada';
+    default:
+      return status;
+  }
+}
+
+export function detectOrderStatusTransitions(
+  previousStatusById: ReadonlyMap<string, OrderStatus>,
+  currentOrders: Order[],
+  options?: {
+    stationFilter?: NotificationStationFilter;
+    includeClosed?: boolean;
+  }
+): OrderStatusTransition[] {
+  const stationFilter = options?.stationFilter ?? 'all';
+  const includeClosed = options?.includeClosed ?? false;
+  const transitions: OrderStatusTransition[] = [];
+
+  for (const order of currentOrders) {
+    const prevStatus = previousStatusById.get(order.id);
+    if (!prevStatus) continue;
+    if (prevStatus === order.status) continue;
+    if (!includeClosed && (order.paid || order.status === 'closed')) continue;
+    if (!orderMatchesStationFilter(order, stationFilter)) continue;
+    transitions.push({
+      order,
+      previousStatus: prevStatus,
+      nextStatus: order.status,
+    });
+  }
+
+  return transitions;
 }
 
 export function buildNewOrderNotificationPayload(
@@ -263,37 +322,138 @@ export async function requestPushNotificationPermissionAndSubscribe(): Promise<{
   return { permission, subscribed, swActive };
 }
 
-export function playOrderAlertChime(isHighPriority = false): void {
-  if (typeof window === 'undefined') return;
-  const AudioCtx =
+let sharedAudioCtx: AudioContext | null = null;
+let audioUnlockListenersAttached = false;
+
+function getAudioContextConstructor(): typeof AudioContext | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (
     window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return;
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  );
+}
 
+function getSharedAudioContext(): AudioContext | null {
+  const AudioCtx = getAudioContextConstructor();
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioCtx();
+  }
+  return sharedAudioCtx;
+}
+
+export function unlockNotificationAudio(): boolean {
   try {
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-    const notes = isHighPriority ? [880, 1174.66, 1318.51] : [783.99, 1046.5];
+    const ctx = getSharedAudioContext();
+    if (!ctx) return false;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => undefined);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.11);
-      gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.11 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.24);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.11);
-      osc.stop(now + idx * 0.11 + 0.26);
-    });
+export function ensureAudioUnlockListeners(): void {
+  if (typeof window === 'undefined' || audioUnlockListenersAttached) return;
+  audioUnlockListenersAttached = true;
 
-    window.setTimeout(() => {
-      void ctx.close().catch(() => undefined);
-    }, 900);
+  const handleUnlock = () => {
+    unlockNotificationAudio();
+  };
+
+  window.addEventListener('pointerdown', handleUnlock, { passive: true });
+  window.addEventListener('keydown', handleUnlock, { passive: true });
+  window.addEventListener('touchstart', handleUnlock, { passive: true });
+}
+
+interface ToneStep {
+  freq: number;
+  delay: number;
+  duration?: number;
+  gain?: number;
+  type?: OscillatorType;
+}
+
+function playToneSequence(steps: ReadonlyArray<ToneStep>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+
+    const scheduleNotes = () => {
+      const now = ctx.currentTime;
+      for (const step of steps) {
+        const startAt = now + step.delay;
+        const duration = step.duration ?? 0.24;
+        const peakGain = step.gain ?? 0.14;
+
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = step.type ?? 'sine';
+        osc.frequency.setValueAtTime(step.freq, startAt);
+        gain.gain.setValueAtTime(0.001, startAt);
+        gain.gain.exponentialRampToValueAtTime(peakGain, startAt + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, startAt + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(startAt);
+        osc.stop(startAt + duration + 0.02);
+      }
+    };
+
+    if (ctx.state === 'suspended') {
+      void ctx.resume().then(scheduleNotes).catch(() => undefined);
+    } else {
+      scheduleNotes();
+    }
   } catch {
     // Ignore audio context autoplay restrictions until user interacts
+  }
+}
+
+export function playOrderAlertChime(isHighPriority = false): void {
+  const steps: ToneStep[] = isHighPriority
+    ? [
+        { freq: 880, delay: 0, duration: 0.22, gain: 0.16, type: 'triangle' },
+        { freq: 1174.66, delay: 0.11, duration: 0.24, gain: 0.16, type: 'triangle' },
+        { freq: 1318.51, delay: 0.22, duration: 0.28, gain: 0.18, type: 'triangle' },
+      ]
+    : [
+        { freq: 783.99, delay: 0, duration: 0.22, gain: 0.14, type: 'sine' },
+        { freq: 1046.5, delay: 0.11, duration: 0.26, gain: 0.15, type: 'sine' },
+      ];
+  playToneSequence(steps);
+}
+
+export function playOrderStatusChangeSound(nextStatus: OrderStatus): void {
+  switch (nextStatus) {
+    case 'preparing':
+      playToneSequence([
+        { freq: 523.25, delay: 0, duration: 0.16, gain: 0.11, type: 'sine' },
+        { freq: 659.25, delay: 0.09, duration: 0.2, gain: 0.12, type: 'sine' },
+      ]);
+      return;
+    case 'ready':
+      playToneSequence([
+        { freq: 987.77, delay: 0, duration: 0.2, gain: 0.15, type: 'triangle' },
+        { freq: 1318.51, delay: 0.12, duration: 0.3, gain: 0.17, type: 'triangle' },
+      ]);
+      return;
+    case 'served':
+    case 'delivered':
+      playToneSequence([
+        { freq: 659.25, delay: 0, duration: 0.14, gain: 0.1, type: 'sine' },
+        { freq: 783.99, delay: 0.08, duration: 0.18, gain: 0.11, type: 'sine' },
+      ]);
+      return;
+    case 'sent':
+      playOrderAlertChime(false);
+      return;
+    case 'closed':
+    default:
+      return;
   }
 }
 

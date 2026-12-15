@@ -1136,6 +1136,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     enableNotifications,
     toggleEnabled: togglePushEnabled,
     toggleSound: togglePushSound,
+    toggleStatusSound: togglePushStatusSound,
+    playTestSound: playPushTestSound,
     setStationFilter: setPushStationFilter,
     sendTestAlert: sendTestPushAlert,
   } = useOrderPushNotifications({
@@ -3511,6 +3513,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 onAdvanceItemStatus={handleAdvanceItemStatus}
                 onAdvanceOrderStatus={handleAdvanceOrderStatus}
                 onGoToCash={handleGoToCash}
+                soundEnabled={pushPrefs.enabled && pushPrefs.soundEnabled}
+                onToggleSound={togglePushSound}
+                onTestSound={playPushTestSound}
               />
             </Suspense>
           )}
@@ -4579,6 +4584,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
         onEnableNotifications={enableNotifications}
         onToggleEnabled={togglePushEnabled}
         onToggleSound={togglePushSound}
+        onToggleStatusSound={togglePushStatusSound}
+        onTestSound={playPushTestSound}
         onChangeStationFilter={setPushStationFilter}
         onSendTestAlert={sendTestPushAlert}
       />

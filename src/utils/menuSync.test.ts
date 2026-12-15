@@ -13,6 +13,8 @@ import {
   validateWhatsAppCartOrder,
   WHATSAPP_DELIVERY_FEE_MAX_CENTS,
   WHATSAPP_DELIVERY_FEE_MIN_CENTS,
+  WHATSAPP_DIRECT_BASE_URL,
+  WHATSAPP_DIRECT_DEFAULT_URL,
 } from './menuSync';
 import type { SoftProduct } from '../types';
 
@@ -118,11 +120,18 @@ test('Aguachile routes to cocina and unedited SoftRestaurant shorthand keeps edi
   assert.equal(alas?.price, '$115');
 });
 
-test('buildWhatsAppOrderUrl routes through server-side /api/pedir without embedding phone numbers', () => {
-  const url = buildWhatsAppOrderUrl({ name: 'Elote Barbachu', price: '$85' });
-  assert.ok(url.startsWith('/api/pedir?t='));
-  assert.equal(url.includes('wa.me'), false);
-  assert.equal(/\d{10,}/.test(url), false);
+test('buildWhatsAppOrderUrl opens direct https://wa.me/523314456850 links with 52 country prefix', () => {
+  const defaultUrl = buildWhatsAppOrderUrl();
+  assert.equal(
+    defaultUrl,
+    'https://wa.me/523314456850?text=Hola%2C%20quiero%20hacer%20un%20pedido%20a%20domicilio%20en%20Barbachu.'
+  );
+  assert.equal(defaultUrl, WHATSAPP_DIRECT_DEFAULT_URL);
+  assert.equal(defaultUrl.includes('/api/pedir'), false);
+
+  const itemUrl = buildWhatsAppOrderUrl({ name: 'Elote Barbachu', price: '$85' });
+  assert.ok(itemUrl.startsWith(`${WHATSAPP_DIRECT_BASE_URL}?text=`));
+  assert.equal(itemUrl.includes('/api/pedir'), false);
 });
 
 test('calculateDeliveryEstimateRange adds $20 to $30 MXN delivery range without fixing a single fee', () => {
@@ -223,8 +232,72 @@ test('buildWhatsAppCartOrderMessage & Url include items, modifiers, notes, deliv
   assert.ok(msg.includes('Notas generales: Sin popote, timbre descompuesto'));
 
   const url = buildWhatsAppCartOrderUrl(input);
-  assert.ok(url.startsWith('/api/pedir?t='));
-  assert.equal(url.includes('wa.me'), false);
+  assert.ok(url.startsWith(`${WHATSAPP_DIRECT_BASE_URL}?text=`));
+  assert.equal(url.includes('/api/pedir'), false);
+});
+
+test('buildWhatsAppCartOrderMessage never silently loses totals or delivery data on a long order', () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({
+    name: `Platillo especial número ${i + 1} de la casa Barbachu`,
+    qty: 2,
+    unitPriceCents: 15000,
+    modifiers: [
+      { name: 'Salsa de la casa extra picante', priceCents: 2000 },
+      { name: 'Queso fundido adicional', priceCents: 3500 },
+    ],
+    note: 'Preparación especial, término medio, sin cebolla por favor',
+  }));
+  const msg = buildWhatsAppCartOrderMessage({
+    items,
+    customerName: 'Sofía Ramírez',
+    customerPhone: '33 9876 5432',
+    address: 'Calle Revolución #450, Tlaquepaque, casa azul',
+    generalNote: 'Sin popote, timbre descompuesto',
+  });
+  assert.ok(msg.length <= 1800, `message length ${msg.length} exceeds 1800`);
+  assert.ok(msg.includes('Nombre: Sofía Ramírez'));
+  assert.ok(msg.includes('Teléfono: 33 9876 5432'));
+  assert.ok(msg.includes('Dirección / Referencia: Calle Revolución #450, Tlaquepaque, casa azul'));
+  assert.ok(msg.includes('*Subtotal de productos:* $6000 MXN') || msg.includes('*Subtotal de productos:*'));
+  assert.ok(msg.includes('*Envío estimado (según zona):* $20 - $30 MXN'));
+  assert.ok(msg.includes('*Total estimado:*'));
+  // If any product lines were omitted, the omission must be visible.
+  if (!msg.includes('Platillo especial número 20')) {
+    assert.ok(msg.includes('pedido largo: faltan'));
+    assert.ok(msg.includes('confírmalos por WhatsApp'));
+  }
+});
+
+test('buildWhatsAppCartOrderMessage never silently loses totals or delivery data on a long order', () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({
+    name: `Platillo especial número ${i + 1} de la casa Barbachu`,
+    qty: 2,
+    unitPriceCents: 15000,
+    modifiers: [
+      { name: 'Salsa de la casa extra picante', priceCents: 2000 },
+      { name: 'Queso fundido adicional', priceCents: 3500 },
+    ],
+    note: 'Preparación especial, término medio, sin cebolla por favor',
+  }));
+  const msg = buildWhatsAppCartOrderMessage({
+    items,
+    customerName: 'Sofía Ramírez',
+    customerPhone: '33 9876 5432',
+    address: 'Calle Revolución #450, Tlaquepaque, casa azul',
+    generalNote: 'Sin popote, timbre descompuesto',
+  });
+  assert.ok(msg.length <= 1800, `message length ${msg.length} exceeds 1800`);
+  assert.ok(msg.includes('Nombre: Sofía Ramírez'));
+  assert.ok(msg.includes('Teléfono: 33 9876 5432'));
+  assert.ok(msg.includes('Dirección / Referencia: Calle Revolución #450, Tlaquepaque, casa azul'));
+  assert.ok(msg.includes('*Subtotal de productos:* $6000 MXN') || msg.includes('*Subtotal de productos:*'));
+  assert.ok(msg.includes('*Envío estimado (según zona):* $20 - $30 MXN'));
+  assert.ok(msg.includes('*Total estimado:*'));
+  // If any product lines were omitted, the omission must be visible.
+  if (!msg.includes('Platillo especial número 20')) {
+    assert.ok(msg.includes('pedido largo: faltan'));
+    assert.ok(msg.includes('confírmalos por WhatsApp'));
+  }
 });
 
 test('buildWhatsAppCartOrderMessage never silently loses totals or delivery data on a long order', () => {

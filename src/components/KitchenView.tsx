@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
-import { Banknote, Check, CheckCheck, Play, UtensilsCrossed } from 'lucide-react';
+import { Banknote, Check, CheckCheck, Play, UtensilsCrossed, Volume2, VolumeX } from 'lucide-react';
 import { locationLabel, nextItemStatus } from '../core';
 import { formatMoney } from '../storage';
 import type { ItemStatus, Order, OrderStatus } from '../types';
@@ -18,6 +18,9 @@ interface KitchenViewProps {
   onAdvanceItemStatus: (orderId: string, itemTargetId: string, targetStatus: ItemStatus) => void;
   onAdvanceOrderStatus: (orderId: string, currentStatus: OrderStatus) => void;
   onGoToCash?: (orderId: string) => void;
+  soundEnabled?: boolean;
+  onToggleSound?: () => void;
+  onTestSound?: () => void;
 }
 
 const KDS_CARD_TRANSITION = {
@@ -40,6 +43,9 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
     onAdvanceItemStatus,
     onAdvanceOrderStatus,
     onGoToCash,
+    soundEnabled = true,
+    onToggleSound,
+    onTestSound,
   }) => {
     const {
       sent: sentOrders,
@@ -58,21 +64,53 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
               Avanza cada ticket conforme se prepara y entrega al comensal.
             </p>
           </div>
-          <div className="flex gap-1.5 text-xs p-1 rounded-2xl bg-white/[0.04] border border-white/10">
-            {(['todas', 'cocina', 'barra'] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => onChangeKitchenStation(st)}
-                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-bold uppercase transition-[background-color,color] duration-150 ${
-                  kitchenStation === st
-                    ? 'bg-[#c8a84b] text-[#0a0a0b]'
-                    : 'text-[rgba(240,230,211,0.72)] hover:text-white'
-                }`}
-              >
-                {st}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            {onToggleSound && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onToggleSound}
+                  aria-pressed={soundEnabled}
+                  aria-label={
+                    soundEnabled ? 'Silenciar alertas sonoras KDS' : 'Activar alertas sonoras KDS'
+                  }
+                  className={`min-h-[42px] px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                    soundEnabled
+                      ? 'bg-[#c8a84b]/18 border-[#c8a84b]/60 text-[#e8d090] hover:bg-[#c8a84b]/28'
+                      : 'bg-white/[0.04] border-white/15 text-[rgba(240,230,211,0.72)] hover:text-white'
+                  }`}
+                >
+                  {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                  <span>{soundEnabled ? 'Audio KDS' : 'Silencio'}</span>
+                </button>
+                {onTestSound && (
+                  <button
+                    type="button"
+                    onClick={onTestSound}
+                    aria-label="Probar tono de alerta KDS"
+                    className="min-h-[42px] px-3 py-1.5 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] text-xs font-semibold text-white transition-colors"
+                  >
+                    Probar
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="flex gap-1.5 text-xs p-1 rounded-2xl bg-white/[0.04] border border-white/10">
+              {(['todas', 'cocina', 'barra'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => onChangeKitchenStation(st)}
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-bold uppercase transition-[background-color,color] duration-150 ${
+                    kitchenStation === st
+                      ? 'bg-[#c8a84b] text-[#0a0a0b]'
+                      : 'text-[rgba(240,230,211,0.72)] hover:text-white'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 

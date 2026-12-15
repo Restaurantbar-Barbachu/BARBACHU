@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Order } from '../types';
+import { locationLabel } from '../core';
+import type { Order, OrderStatus } from '../types';
 import {
   buildNewOrderNotificationPayload,
   detectNewlyArrivedOrders,
+  detectOrderStatusTransitions,
   dispatchServiceWorkerNotification,
+  ensureAudioUnlockListeners,
+  formatOrderStatusTransitionLabel,
   getBrowserNotificationPermission,
   getServiceWorkerPushStatus,
   loadPushPrefs,
   playOrderAlertChime,
+  playOrderStatusChangeSound,
   requestPushNotificationPermissionAndSubscribe,
   savePushPrefs,
   sendTestOrderPushNotification,
+  unlockNotificationAudio,
   type BrowserNotificationPermissionState,
   type NotificationStationFilter,
   type PushNotificationPrefs,
@@ -51,6 +57,7 @@ export function useOrderPushNotifications({
   });
 
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
+  const knownOrderStatusRef = useRef<Map<string, OrderStatus>>(new Map());
   const hydratedRef = useRef<boolean>(false);
   const onNotificationNavigateRef = useRef(onNotificationNavigate);
   onNotificationNavigateRef.current = onNotificationNavigate;
@@ -62,6 +69,7 @@ export function useOrderPushNotifications({
   }, []);
 
   useEffect(() => {
+    ensureAudioUnlockListeners();
     void refreshPushStatus();
   }, [refreshPushStatus]);
 
@@ -90,15 +98,17 @@ export function useOrderPushNotifications({
     if (!workspaceReady) {
       hydratedRef.current = false;
       knownOrderIdsRef.current = new Set();
+      knownOrderStatusRef.current = new Map();
     }
   }, [workspaceReady]);
 
-  // Detect genuinely new incoming POS orders after initial Firestore hydration
+  // Detect genuinely new incoming POS orders and status transitions after initial Firestore hydration
   useEffect(() => {
     if (!workspaceReady) return;
 
     if (!hydratedRef.current) {
       knownOrderIdsRef.current = new Set(orders.map((o) => o.id));
+      knownOrderStatusRef.current = new Map(orders.map((o) => [o.id, o.status]));
       hydratedRef.current = true;
       return;
     }
@@ -106,32 +116,68 @@ export function useOrderPushNotifications({
     const arrived = detectNewlyArrivedOrders(knownOrderIdsRef.current, orders, {
       stationFilter: prefs.stationFilter,
     });
+    const statusTransitions = detectOrderStatusTransitions(knownOrderStatusRef.current, orders, {
+      stationFilter: prefs.stationFilter,
+    });
 
     const nextKnown = new Set(knownOrderIdsRef.current);
+    const nextStatusMap = new Map<string, OrderStatus>();
     for (const o of orders) {
       nextKnown.add(o.id);
+      nextStatusMap.set(o.id, o.status);
     }
     knownOrderIdsRef.current = nextKnown;
+    knownOrderStatusRef.current = nextStatusMap;
 
-    if (arrived.length === 0 || !prefs.enabled) return;
+    if (!prefs.enabled) return;
 
-    const currentPerm = getBrowserNotificationPermission();
-    setPermission(currentPerm);
-    const resolvedPosView: 'kitchen' | 'pos' = defaultTargetView === 'pos' ? 'pos' : 'kitchen';
+    if (arrived.length > 0) {
+      const currentPerm = getBrowserNotificationPermission();
+      setPermission(currentPerm);
+      const resolvedPosView: 'kitchen' | 'pos' = defaultTargetView === 'pos' ? 'pos' : 'kitchen';
 
-    for (const newOrder of arrived) {
-      const payload = buildNewOrderNotificationPayload(newOrder, resolvedPosView);
-      onNotifyToast(payload.title, 'info', payload.body);
+      for (const newOrder of arrived) {
+        const payload = buildNewOrderNotificationPayload(newOrder, resolvedPosView);
+        onNotifyToast(payload.title, 'info', payload.body);
+
+        if (currentPerm === 'granted') {
+          void dispatchServiceWorkerNotification(payload, { messageType: 'NEW_ORDER_ALERT' });
+        }
+      }
 
       if (prefs.soundEnabled) {
-        playOrderAlertChime(newOrder.priority === 'alta');
-      }
-
-      if (currentPerm === 'granted') {
-        void dispatchServiceWorkerNotification(payload, { messageType: 'NEW_ORDER_ALERT' });
+        const hasUrgent = arrived.some((o) => o.priority === 'alta');
+        playOrderAlertChime(hasUrgent);
       }
     }
-  }, [orders, workspaceReady, prefs.enabled, prefs.soundEnabled, prefs.stationFilter, defaultTargetView, onNotifyToast]);
+
+    if (statusTransitions.length > 0) {
+      for (const transition of statusTransitions) {
+        const statusLabel = formatOrderStatusTransitionLabel(transition.nextStatus);
+        const loc = locationLabel(transition.order.service, transition.order.location);
+        onNotifyToast(
+          `Cuenta #${transition.order.number} · ${statusLabel}`,
+          transition.nextStatus === 'ready' ? 'confirmed' : 'info',
+          loc
+        );
+      }
+
+      if (prefs.soundEnabled && prefs.soundOnStatusChange) {
+        const readyTransition = statusTransitions.find((t) => t.nextStatus === 'ready');
+        const targetTransition = readyTransition ?? statusTransitions[statusTransitions.length - 1];
+        playOrderStatusChangeSound(targetTransition.nextStatus);
+      }
+    }
+  }, [
+    orders,
+    workspaceReady,
+    prefs.enabled,
+    prefs.soundEnabled,
+    prefs.soundOnStatusChange,
+    prefs.stationFilter,
+    defaultTargetView,
+    onNotifyToast,
+  ]);
 
   const updatePrefs = useCallback((patch: Partial<PushNotificationPrefs>) => {
     setPrefs((prev) => {
@@ -142,6 +188,7 @@ export function useOrderPushNotifications({
   }, []);
 
   const enableNotifications = useCallback(async () => {
+    unlockNotificationAudio();
     const res = await requestPushNotificationPermissionAndSubscribe();
     setPermission(res.permission);
     await refreshPushStatus();
@@ -177,6 +224,7 @@ export function useOrderPushNotifications({
 
   const toggleEnabled = useCallback(async () => {
     if (!prefs.enabled) {
+      unlockNotificationAudio();
       if (permission !== 'granted') {
         await enableNotifications();
       } else {
@@ -197,10 +245,38 @@ export function useOrderPushNotifications({
   );
 
   const toggleSound = useCallback(() => {
-    updatePrefs({ soundEnabled: !prefs.soundEnabled });
-  }, [prefs.soundEnabled, updatePrefs]);
+    const nextSound = !prefs.soundEnabled;
+    updatePrefs({ soundEnabled: nextSound });
+    if (nextSound) {
+      unlockNotificationAudio();
+      playOrderStatusChangeSound('ready');
+      onNotifyToast('Alertas de audio activadas en KDS y POS.', 'confirmed');
+    } else {
+      onNotifyToast('Alertas de audio silenciadas en esta terminal.', 'info');
+    }
+  }, [onNotifyToast, prefs.soundEnabled, updatePrefs]);
+
+  const toggleStatusSound = useCallback(() => {
+    const nextStatusSound = !prefs.soundOnStatusChange;
+    updatePrefs({ soundOnStatusChange: nextStatusSound });
+    if (nextStatusSound && prefs.soundEnabled) {
+      unlockNotificationAudio();
+      playOrderStatusChangeSound('preparing');
+    }
+  }, [prefs.soundEnabled, prefs.soundOnStatusChange, updatePrefs]);
+
+  const playTestSound = useCallback(() => {
+    unlockNotificationAudio();
+    playOrderAlertChime(false);
+    onNotifyToast(
+      'Audio de alerta verificado',
+      'confirmed',
+      'Sonarán tonos al recibir comandas nuevas y al cambiar de estado en KDS/POS.'
+    );
+  }, [onNotifyToast]);
 
   const sendTestAlert = useCallback(async () => {
+    unlockNotificationAudio();
     let activePerm = getBrowserNotificationPermission();
     if (activePerm === 'default') {
       const ok = await enableNotifications();
@@ -240,6 +316,8 @@ export function useOrderPushNotifications({
     enableNotifications,
     toggleEnabled,
     toggleSound,
+    toggleStatusSound,
+    playTestSound,
     setStationFilter,
     sendTestAlert,
     refreshPushStatus,
