@@ -21,8 +21,13 @@ export default function handler(req, res) {
       .replace(/\r\n?/g, '\n')
       .replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/g, ' ')
       .replace(/\n{3,}/g, '\n\n')
-      .trim()
-      .slice(0, 1800);
+      .trim();
+    if (text.length > 1800) {
+      // Never cut silently: keep the start and the end (totals/delivery
+      // data) and mark the omission visibly.
+      const marker = '\n… (mensaje recortado por longitud; confirma el resto por WhatsApp) …\n';
+      text = text.slice(0, 1100) + marker + text.slice(-(1800 - 1100 - marker.length));
+    }
     if (!text) text = 'Hola, quiero consultar el menú de Barbachu';
 
     res.statusCode = 302;

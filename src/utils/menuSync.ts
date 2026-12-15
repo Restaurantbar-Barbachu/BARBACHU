@@ -213,6 +213,8 @@ export function validateWhatsAppCartOrder(input: {
   return { valid: true, error: null };
 }
 
+export const WHATSAPP_ORDER_MESSAGE_MAX_CHARS = 1800;
+
 export function buildWhatsAppCartOrderMessage(input: WhatsAppCartOrderInput): string {
   const subtotalCents = input.items.reduce(
     (sum, item) => sum + Math.max(0, Math.round(item.unitPriceCents)) * Math.max(1, Math.round(item.qty)),
@@ -220,53 +222,94 @@ export function buildWhatsAppCartOrderMessage(input: WhatsAppCartOrderInput): st
   );
   const estimate = calculateDeliveryEstimateRange(subtotalCents);
 
-  const lines: string[] = [
+  // Delivery data and totals go first: they must never be the part lost
+  // when a long order hits the message length limit.
+  const headerLines: string[] = [
     'Hola Barbachu, quiero hacer un pedido a domicilio:',
     '',
     '*Servicio:* A domicilio',
     '',
-    '*Productos:*',
+    '*Datos de entrega:*',
+    `Nombre: ${input.customerName.trim()}`,
+    `Teléfono: ${input.customerPhone.trim()}`,
+    `Dirección / Referencia: ${input.address.trim()}`,
   ];
-
-  for (const item of input.items) {
-    const qty = Math.max(1, Math.round(item.qty));
-    const lineCents = Math.max(0, Math.round(item.unitPriceCents)) * qty;
-    lines.push(`- ${qty}x ${item.name.trim()} (${formatMenuPrice(lineCents)} MXN)`);
-
-    if (item.modifiers && item.modifiers.length > 0) {
-      const modSummary = item.modifiers
-        .map((m) =>
-          m.priceCents > 0 ? `${m.name} (+${formatMenuPrice(m.priceCents)})` : m.name
-        )
-        .join(' · ');
-      lines.push(`  • Modificadores: ${modSummary}`);
-    }
-
-    const cleanItemNote = item.note?.trim();
-    if (cleanItemNote) {
-      lines.push(`  • Nota: ${cleanItemNote}`);
-    }
+  const cleanGeneralNote = input.generalNote?.trim();
+  if (cleanGeneralNote) {
+    headerLines.push(`Notas generales: ${cleanGeneralNote}`);
   }
-
-  lines.push(
+  headerLines.push(
     '',
     `*Subtotal de productos:* ${formatMenuPrice(estimate.subtotalCents)} MXN`,
     `*Envío estimado (según zona):* ${formatMenuPrice(estimate.deliveryMinCents)} - ${formatMenuPrice(estimate.deliveryMaxCents)} MXN`,
     `*Total estimado:* ${formatMenuPrice(estimate.estimatedMinCents)} - ${formatMenuPrice(estimate.estimatedMaxCents)} MXN`,
     '(Total estimado: el restaurante confirma el costo exacto de envío según tu zona, precio final, disponibilidad y tiempo de entrega por WhatsApp.)',
     '',
-    '*Datos de entrega:*',
-    `Nombre: ${input.customerName.trim()}`,
-    `Teléfono: ${input.customerPhone.trim()}`,
-    `Dirección / Referencia: ${input.address.trim()}`
+    '*Productos:*'
   );
 
-  const cleanGeneralNote = input.generalNote?.trim();
-  if (cleanGeneralNote) {
-    lines.push(`Notas generales: ${cleanGeneralNote}`);
+  const itemBlocks: string[] = [];
+  for (const item of input.items) {
+    const qty = Math.max(1, Math.round(item.qty));
+    const lineCents = Math.max(0, Math.round(item.unitPriceCents)) * qty;
+    const block = [`- ${qty}x ${item.name.trim()} (${formatMenuPrice(lineCents)} MXN)`];
+    if (item.modifiers && item.modifiers.length > 0) {
+      const modSummary = item.modifiers
+        .map((m) =>
+          m.priceCents > 0 ? `${m.name} (+${formatMenuPrice(m.priceCents)})` : m.name
+        )
+        .join(' · ');
+      block.push(`  • Modificadores: ${modSummary}`);
+    }
+    const cleanItemNote = item.note?.trim();
+    if (cleanItemNote) {
+      block.push(`  • Nota: ${cleanItemNote}`);
+    }
+    itemBlocks.push(block.join('\n'));
   }
 
-  return lines.join('\n').slice(0, 1800);
+  const header = headerLines.join('\n');
+  const full = [header, ...itemBlocks].join('\n');
+  if (full.length <= WHATSAPP_ORDER_MESSAGE_MAX_CHARS) {
+    return full;
+  }
+
+  // Compact form (product + qty + price, no modifiers/notes) keeps far
+  // more of a long order visible; the omission is still stated visibly.
+  const compactBlocks = input.items.map((item) => {
+    const qty = Math.max(1, Math.round(item.qty));
+    const lineCents = Math.max(0, Math.round(item.unitPriceCents)) * qty;
+    return `- ${qty}x ${item.name.trim()} (${formatMenuPrice(lineCents)} MXN)`;
+  });
+  const compactNote = '(Pedido largo: modificadores y notas se confirman por WhatsApp.)';
+  const compactFull = [header, ...compactBlocks, compactNote].join('\n');
+  if (compactFull.length <= WHATSAPP_ORDER_MESSAGE_MAX_CHARS) {
+    return compactFull;
+  }
+
+  // Long order: keep header (delivery + totals) intact, fit as many
+  // product lines as possible, and say visibly what was omitted instead
+  // of silently cutting the end of the message.
+  const kept: string[] = [];
+  let omitted = 0;
+  for (const block of compactBlocks) {
+    const marker = `… (pedido largo: faltan ${compactBlocks.length - kept.length} producto(s) en esta lista; el total estimado de arriba ya los incluye, por favor confírmalos por WhatsApp)`;
+    const candidate = [header, ...kept, block, marker].join('\n');
+    if (candidate.length <= WHATSAPP_ORDER_MESSAGE_MAX_CHARS) {
+      kept.push(block);
+    } else {
+      omitted = compactBlocks.length - kept.length;
+      break;
+    }
+  }
+  if (omitted === 0) omitted = compactBlocks.length - kept.length;
+  const marker = `… (pedido largo: faltan ${omitted} producto(s) en esta lista; el total estimado de arriba ya los incluye, por favor confírmalos por WhatsApp)`;
+  const trimmed = [header, ...kept, marker].join('\n');
+  // Header alone is short by construction; this guard only covers
+  // pathological inputs (e.g. a multi-thousand-char address).
+  return trimmed.length <= WHATSAPP_ORDER_MESSAGE_MAX_CHARS
+    ? trimmed
+    : trimmed.slice(0, WHATSAPP_ORDER_MESSAGE_MAX_CHARS - marker.length - 1) + '\n' + marker;
 }
 
 export function buildWhatsAppCartOrderUrl(input: WhatsAppCartOrderInput): string {

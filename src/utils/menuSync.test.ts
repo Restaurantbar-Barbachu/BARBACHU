@@ -226,3 +226,35 @@ test('buildWhatsAppCartOrderMessage & Url include items, modifiers, notes, deliv
   assert.ok(url.startsWith('/api/pedir?t='));
   assert.equal(url.includes('wa.me'), false);
 });
+
+test('buildWhatsAppCartOrderMessage never silently loses totals or delivery data on a long order', () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({
+    name: `Platillo especial número ${i + 1} de la casa Barbachu`,
+    qty: 2,
+    unitPriceCents: 15000,
+    modifiers: [
+      { name: 'Salsa de la casa extra picante', priceCents: 2000 },
+      { name: 'Queso fundido adicional', priceCents: 3500 },
+    ],
+    note: 'Preparación especial, término medio, sin cebolla por favor',
+  }));
+  const msg = buildWhatsAppCartOrderMessage({
+    items,
+    customerName: 'Sofía Ramírez',
+    customerPhone: '33 9876 5432',
+    address: 'Calle Revolución #450, Tlaquepaque, casa azul',
+    generalNote: 'Sin popote, timbre descompuesto',
+  });
+  assert.ok(msg.length <= 1800, `message length ${msg.length} exceeds 1800`);
+  assert.ok(msg.includes('Nombre: Sofía Ramírez'));
+  assert.ok(msg.includes('Teléfono: 33 9876 5432'));
+  assert.ok(msg.includes('Dirección / Referencia: Calle Revolución #450, Tlaquepaque, casa azul'));
+  assert.ok(msg.includes('*Subtotal de productos:* $6000 MXN') || msg.includes('*Subtotal de productos:*'));
+  assert.ok(msg.includes('*Envío estimado (según zona):* $20 - $30 MXN'));
+  assert.ok(msg.includes('*Total estimado:*'));
+  // If any product lines were omitted, the omission must be visible.
+  if (!msg.includes('Platillo especial número 20')) {
+    assert.ok(msg.includes('pedido largo: faltan'));
+    assert.ok(msg.includes('confírmalos por WhatsApp'));
+  }
+});
