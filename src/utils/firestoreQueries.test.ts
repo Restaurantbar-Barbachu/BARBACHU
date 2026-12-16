@@ -5,10 +5,13 @@ import {
   buildActiveOrdersQuerySpec,
   buildOpenShiftQuerySpec,
   buildPaginatedCollectionQuerySpec,
+  buildReconciledEmailsSignature,
   filterActiveOrders,
+  haveSameEmailList,
   isMissingIndexError,
   mergePaginatedRecords,
   normalizePageSize,
+  normalizeSortedEmailList,
   selectActiveOrLatestShift,
 } from './firestoreQueries';
 import type { CashShift, Order } from '../types';
@@ -134,3 +137,26 @@ test('isMissingIndexError detects Firestore index precondition errors cleanly', 
   assert.equal(isMissingIndexError({ code: 'failed-precondition', message: 'The query requires an index' }), true);
   assert.equal(isMissingIndexError(new Error('PERMISSION_DENIED')), false);
 });
+
+test('haveSameEmailList ignores order, duplicates, whitespace, and casing', () => {
+  assert.deepEqual(
+    normalizeSortedEmailList([' Caja@Barbachu.mx ', 'admin@barbachu.mx', 'caja@barbachu.mx']),
+    ['admin@barbachu.mx', 'caja@barbachu.mx']
+  );
+  assert.equal(
+    haveSameEmailList(['B@barbachu.mx', 'a@barbachu.mx'], ['a@barbachu.mx', 'b@barbachu.mx', 'A@barbachu.mx']),
+    true
+  );
+  assert.equal(
+    haveSameEmailList(['a@barbachu.mx'], ['a@barbachu.mx', 'c@barbachu.mx']),
+    false
+  );
+});
+
+test('buildReconciledEmailsSignature produces deterministic signature including callerEmail', () => {
+  assert.equal(
+    buildReconciledEmailsSignature(['b@barbachu.mx', 'a@barbachu.mx'], 'Admin@Barbachu.mx'),
+    'a@barbachu.mx,admin@barbachu.mx,b@barbachu.mx'
+  );
+});
+

@@ -29,6 +29,7 @@ import {
   db,
   BOOTSTRAPPED_ADMIN_EMAIL,
   handleFirestoreError,
+  isFirestoreClientTerminated,
   OperationType,
   recoverFromFirestoreInternalError,
 } from './firebase';
@@ -42,7 +43,6 @@ import {
   beginPendingUpload,
   markSnapshotsInSync,
   resetListenerSyncMeta,
-  setListenerSyncWarning,
   updateListenerSyncMeta,
 } from './pendingUploads';
 import type {
@@ -79,7 +79,9 @@ import {
   buildActiveOrdersQuerySpec,
   buildOpenShiftQuerySpec,
   buildPaginatedCollectionQuerySpec,
+  buildReconciledEmailsSignature,
   filterActiveOrders,
+  haveSameEmailList,
   isMissingIndexError,
   normalizePageSize,
   selectActiveOrLatestShift,
@@ -485,6 +487,18 @@ export async function bootstrapWorkspace(user: User): Promise<BootstrapWorkspace
 }
 
 async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResult> {
+  if (isFirestoreClientTerminated()) {
+    if (typeof window !== 'undefined') {
+      window.location.reload();
+    }
+    return {
+      isAdmin: false,
+      authorized: false,
+      posAccessAllowed: false,
+      seeded: false,
+      workspaceOwnerUid: user.uid,
+    };
+  }
   const email = (user.email || '').toLowerCase();
   const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
 
@@ -493,6 +507,7 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
   let isAdmin = false;
   let isWorkspaceOwner = false;
   let configExists = false;
+  let adminMarkerExists = false;
 
   try {
     const preConfigSnap = await getDoc(configRef);
@@ -508,17 +523,18 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
     // Non-fatal; fallback to /admins/{uid} and config transaction below
   }
 
-  if (!isAdmin) {
-    try {
-      const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-      isAdmin = adminSnap.exists();
-    } catch {
-      isAdmin = false;
+  try {
+    const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+    adminMarkerExists = adminSnap.exists();
+    if (adminMarkerExists) {
+      isAdmin = true;
     }
+  } catch {
+    adminMarkerExists = false;
   }
 
   // Allow workspace owner recovery or virgin workspace initialization for bootstrapped admin
-  if (isWorkspaceOwner || (isBootstrapAdmin && !configExists && !isAdmin)) {
+  if (!adminMarkerExists && (isWorkspaceOwner || (isBootstrapAdmin && !configExists && !isAdmin))) {
     const adminPath = `admins/${user.uid}`;
     try {
       const adminRef = doc(db, 'admins', user.uid);
@@ -741,45 +757,51 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
       };
     }
 
-    // Seed 199 products in bounded batch if empty (loaded dynamically)
+    // Seed 199 products in chunked batches (<= 400 writes per batch) if empty
     const existingProducts = await getDocs(query(collection(db, 'products'), limit(1)));
     if (existingProducts.empty) {
       const { SOFT_PRODUCTS } = await import('../data/softRestaurantCatalog');
-      const batch = writeBatch(db);
-      for (const p of SOFT_PRODUCTS) {
-        const prodId = sanitizeFirestoreId(p.key, 'prod');
-        batch.set(doc(db, 'products', prodId), {
-          key: prodId.slice(0, 64),
-          name: boundStr(p.name, 120, 'Producto'),
-          group: boundStr(p.group, 40, '1'),
-          category: boundStr(p.category, 80, 'GENERAL'),
-          station: classifyProductStation(p.category),
-          sourcePrice: Math.max(0, Number(p.sourcePrice) || 0),
-          priceCents: Math.max(0, Math.round(Number(p.priceCents) || 0)),
-          saleEnabled: Boolean(p.saleEnabled),
-          ownerUid: sanitizeFirestoreId(user.uid, 'adm'),
-          updatedAt: serverTimestamp(),
-        });
+      const productChunkSize = 400;
+      for (let i = 0; i < SOFT_PRODUCTS.length; i += productChunkSize) {
+        const batch = writeBatch(db);
+        for (const p of SOFT_PRODUCTS.slice(i, i + productChunkSize)) {
+          const prodId = sanitizeFirestoreId(p.key, 'prod');
+          batch.set(doc(db, 'products', prodId), {
+            key: prodId.slice(0, 64),
+            name: boundStr(p.name, 120, 'Producto'),
+            group: boundStr(p.group, 40, '1'),
+            category: boundStr(p.category, 80, 'GENERAL'),
+            station: classifyProductStation(p.category),
+            sourcePrice: Math.max(0, Number(p.sourcePrice) || 0),
+            priceCents: Math.max(0, Math.round(Number(p.priceCents) || 0)),
+            saleEnabled: Boolean(p.saleEnabled),
+            ownerUid: sanitizeFirestoreId(user.uid, 'adm'),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
       }
-      await batch.commit();
     }
 
-    // Seed 121 inventory ingredients + initial staff + initial shift + init audit
-    const invBatch = writeBatch(db);
+    // Seed 121 inventory ingredients + initial staff + initial shift + init audit in chunked batches
     const initialInv = await loadInitialInventoryAsync();
+    const pendingSeedWrites: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [];
     for (const item of Object.values(initialInv)) {
       const docId = sanitizeFirestoreId(String(item.clave), 'inv');
-      invBatch.set(doc(db, 'inventory', docId), {
-        clave: Math.round(Number(item.clave) || 0),
-        descripcion: boundStr(item.descripcion, 140, 'Insumo'),
-        unidad: boundStr(item.unidad, 20, 'PZA'),
-        categoria: boundStr(item.categoria, 80, 'GENERAL'),
-        costo: Math.max(0, Number(item.costo) || 0),
-        stock: Math.max(0, Number(item.stock) || 0),
-        minStock: Math.max(0, Number(item.minStock) || 0),
-        ownerUid: sanitizeFirestoreId(user.uid, 'adm'),
-        authorizedEmails: emails,
-        updatedAt: serverTimestamp(),
+      pendingSeedWrites.push({
+        ref: doc(db, 'inventory', docId),
+        data: {
+          clave: Math.round(Number(item.clave) || 0),
+          descripcion: boundStr(item.descripcion, 140, 'Insumo'),
+          unidad: boundStr(item.unidad, 20, 'PZA'),
+          categoria: boundStr(item.categoria, 80, 'GENERAL'),
+          costo: Math.max(0, Number(item.costo) || 0),
+          stock: Math.max(0, Number(item.stock) || 0),
+          minStock: Math.max(0, Number(item.minStock) || 0),
+          ownerUid: sanitizeFirestoreId(user.uid, 'adm'),
+          authorizedEmails: emails,
+          updatedAt: serverTimestamp(),
+        },
       });
     }
 
@@ -801,39 +823,55 @@ async function runBootstrapWorkspace(user: User): Promise<BootstrapWorkspaceResu
       if (u.role === 'admin' && (email || BOOTSTRAPPED_ADMIN_EMAIL)) {
         staffDoc.email = email || BOOTSTRAPPED_ADMIN_EMAIL;
       }
-      invBatch.set(doc(db, 'staff_users', uId), staffDoc);
+      pendingSeedWrites.push({
+        ref: doc(db, 'staff_users', uId),
+        data: staffDoc,
+      });
     }
 
     const initShift = createInitialShift(0);
     const shiftId = sanitizeFirestoreId(initShift.id, 'TURNO');
-    invBatch.set(doc(db, 'shifts', shiftId), {
-      id: shiftId,
-      initialCashCents: 0,
-      isOpen: true,
-      openedAt: serverTimestamp(),
-      cashSalesCents: 0,
-      cardSalesCents: 0,
-      transferSalesCents: 0,
-      totalSalesCents: 0,
-      expectedCashCents: 0,
-      retirosCents: 0,
-      depositosCents: 0,
-      ownerUid: sanitizeFirestoreId(user.uid, 'adm'),
-      authorizedEmails: emails,
+    pendingSeedWrites.push({
+      ref: doc(db, 'shifts', shiftId),
+      data: {
+        id: shiftId,
+        initialCashCents: 0,
+        isOpen: true,
+        openedAt: serverTimestamp(),
+        cashSalesCents: 0,
+        cardSalesCents: 0,
+        transferSalesCents: 0,
+        totalSalesCents: 0,
+        expectedCashCents: 0,
+        retirosCents: 0,
+        depositosCents: 0,
+        ownerUid: sanitizeFirestoreId(user.uid, 'adm'),
+        authorizedEmails: emails,
+      },
     });
 
     const initAuditId = sanitizeFirestoreId(`aud-init-${Date.now().toString(36)}`, 'aud');
-    invBatch.set(doc(db, 'audit_logs', initAuditId), {
-      id: initAuditId,
-      at: serverTimestamp(),
-      user: boundStr(user.displayName || DEFAULT_USERS[0].name, 80),
-      action: 'Base Firebase inicializada',
-      detail: 'Catálogo de 199 productos, 121 insumos en ceros y turno inicial sincronizados en Cloud Firestore.',
-      ownerUid: sanitizeFirestoreId(user.uid, 'adm'),
-      authorizedEmails: emails,
+    pendingSeedWrites.push({
+      ref: doc(db, 'audit_logs', initAuditId),
+      data: {
+        id: initAuditId,
+        at: serverTimestamp(),
+        user: boundStr(user.displayName || DEFAULT_USERS[0].name, 80),
+        action: 'Base Firebase inicializada',
+        detail: 'Catálogo de 199 productos, 121 insumos en ceros y turno inicial sincronizados en Cloud Firestore.',
+        ownerUid: sanitizeFirestoreId(user.uid, 'adm'),
+        authorizedEmails: emails,
+      },
     });
 
-    await invBatch.commit();
+    const seedChunkSize = 400;
+    for (let i = 0; i < pendingSeedWrites.length; i += seedChunkSize) {
+      const batch = writeBatch(db);
+      for (const op of pendingSeedWrites.slice(i, i + seedChunkSize)) {
+        batch.set(op.ref, op.data);
+      }
+      await batch.commit();
+    }
     seeded = true;
   } catch (error) {
     const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
@@ -871,7 +909,7 @@ export interface WorkspaceCallbacks {
   }) => void;
   onProducts: (products: SoftProduct[]) => void;
   onOrders: (orders: Order[]) => void;
-  onSales: (sales: Sale[], pagination?: { nextCursor: QueryDocumentSnapshot<DocumentData> | null; hasMore: boolean }) => void;
+  onSales?: (sales: Sale[], pagination?: { nextCursor: QueryDocumentSnapshot<DocumentData> | null; hasMore: boolean }) => void;
   onShift: (shift: CashShift) => void;
   onInventory: (inventory: Record<number, InventoryItem>) => void;
   onMovements: (movements: InventoryMovement[]) => void;
@@ -884,11 +922,16 @@ export interface WorkspaceCallbacks {
 
 export function subscribePosWorkspace(
   user: User,
-  _isAdmin: boolean,
+  isAdmin: boolean,
   callbacks: WorkspaceCallbacks
 ): () => void {
+  if (isFirestoreClientTerminated()) {
+    return () => undefined;
+  }
   const email = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(
+    isAdmin && BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL
+  );
   let disposed = false;
 
   const scopedQuery = (
@@ -899,7 +942,7 @@ export function subscribePosWorkspace(
   ): Query<DocumentData> => {
     const colRef = collection(db, colName);
     const constraints: QueryConstraint[] = [];
-    if (!isBootstrapAdmin) {
+    if (!isBootstrapAdmin && email) {
       constraints.push(where('authorizedEmails', 'array-contains', email));
     }
     if (orderField) {
@@ -915,13 +958,6 @@ export function subscribePosWorkspace(
     } catch (caught) {
       callbacks.onError(caught instanceof Error ? caught : new Error(String(caught)));
     }
-  };
-
-  const reportWarn = (path: string) => (err: unknown) => {
-    const errorObj = err instanceof Error ? err : new Error(String(err || 'Error de sincronización'));
-    console.warn(`Non-fatal Firestore listener notice [${path}]:`, errorObj.message);
-    setListenerSyncWarning(path, errorObj.message);
-    callbacks.onWarning?.(path, errorObj);
   };
 
   const trackQuerySnapMeta = (
@@ -1052,53 +1088,12 @@ export function subscribePosWorkspace(
     )
   );
 
-  // 4. Sales (limited to current day/shift; historical sales loaded on demand via fsFetchSalesPage)
-  let fallbackSalesUnsub: (() => void) | null = null;
-  const shiftDayStart = new Date();
-  shiftDayStart.setHours(0, 0, 0, 0);
-  const shiftSalesConstraints: QueryConstraint[] = [];
-  if (!isBootstrapAdmin) {
-    shiftSalesConstraints.push(where('authorizedEmails', 'array-contains', email));
-  }
-  shiftSalesConstraints.push(
-    where('paidAt', '>=', Timestamp.fromDate(shiftDayStart)),
-    orderBy('paidAt', 'desc'),
-    limit(WORKSPACE_PAGE_LIMITS.sales)
-  );
-  const currentShiftSalesQuery = query(collection(db, 'sales'), ...shiftSalesConstraints);
-
-  const handleSalesSnap = (snap: {
-    metadata: { fromCache: boolean };
-    docs: QueryDocumentSnapshot<DocumentData>[];
-  }) => {
-    const sales = snap.docs.map(mapSaleDoc);
-    const lastDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
-    const hasMore = snap.docs.length >= WORKSPACE_PAGE_LIMITS.sales;
-    sales.sort((a, b) => a.paidAt.localeCompare(b.paidAt));
-    callbacks.onSales(sales, { nextCursor: lastDoc, hasMore });
-  };
-  unsubs.push(
-    onSnapshot(
-      currentShiftSalesQuery,
-      handleSalesSnap,
-      (err) => {
-        if (isMissingIndexError(err) && !disposed && !fallbackSalesUnsub) {
-          fallbackSalesUnsub = onSnapshot(
-            scopedQuery('sales', undefined, WORKSPACE_PAGE_LIMITS.sales),
-            handleSalesSnap,
-            reportWarn('sales')
-          );
-          unsubs.push(fallbackSalesUnsub);
-          return;
-        }
-        reportWarn('sales')(err);
-      }
-    )
-  );
+  // 4. Sales are subscribed via subscribeShiftSalesWindow (covers shift window + midnight crossover without duplicate reads)
 
   // 5. Current Open Shift ONLY (where isOpen == true, limit(1)), falling back to latest closed shift one-shot when empty
   let fallbackShiftUnsub: (() => void) | null = null;
   let unorderedShiftUnsub: (() => void) | null = null;
+  let fetchedLatestClosedShift = false;
   const openShiftSpec = buildOpenShiftQuerySpec(email, isBootstrapAdmin);
 
   const attachUnorderedShiftFallback = () => {
@@ -1146,11 +1141,14 @@ export function subscribePosWorkspace(
       (snap) => {
         trackQuerySnapMeta('shifts', snap);
         if (!snap.empty) {
+          fetchedLatestClosedShift = false;
           const active = selectActiveOrLatestShift(snap.docs.map(mapShiftDoc));
           if (active) callbacks.onShift(active);
           return;
         }
-        // No open shift currently: read latest shift one-shot so closed Corte Z state stays synchronized
+        if (fetchedLatestClosedShift) return;
+        fetchedLatestClosedShift = true;
+        // No open shift currently: read latest shift one-shot once so closed Corte Z state stays synchronized
         void getDocs(scopedQuery('shifts', 'openedAt', 1))
           .catch(() => getDocs(scopedQuery('shifts', undefined, 10)))
           .then((latestSnap) => {
@@ -1158,7 +1156,9 @@ export function subscribePosWorkspace(
             const latestClosed = selectActiveOrLatestShift(latestSnap.docs.map(mapShiftDoc));
             if (latestClosed) callbacks.onShift(latestClosed);
           })
-          .catch(() => undefined);
+          .catch(() => {
+            fetchedLatestClosedShift = false;
+          });
       },
       (err) => {
         if (isMissingIndexError(err)) {
@@ -1353,10 +1353,28 @@ export function subscribeAdminMenuSections(
   );
 }
 
+function buildMenuSectionPayload(
+  section: MenuSectionConfig,
+  secId: string,
+  ownerUid: string
+): Record<string, unknown> {
+  const p: Record<string, unknown> = {
+    id: secId,
+    title: boundStr(section.title, 80, 'Sección'),
+    sortOrder: Math.min(1000, Math.max(0, Math.round(Number(section.sortOrder) || 0))),
+    active: section.active !== false,
+    ownerUid: sanitizeFirestoreId(ownerUid, 'usr'),
+    updatedAt: serverTimestamp(),
+  };
+  if (section.part && section.part.trim()) p.part = boundStr(section.part, 60);
+  if (section.note && section.note.trim()) p.note = boundStr(section.note, 160);
+  return p;
+}
+
 export async function fsSaveMenuSection(
   section: MenuSectionConfig,
   user: User,
-  workspaceOwnerUid: string,
+  _workspaceOwnerUid: string,
   auditEntry: AuditLogEntry,
   authorizedEmails: string[]
 ): Promise<void> {
@@ -1364,33 +1382,90 @@ export async function fsSaveMenuSection(
   const secId = sanitizeFirestoreId(section.id, 'sec').slice(0, 64);
   const secRef = doc(db, 'menu_sections', secId);
   const audRef = doc(db, 'audit_logs', sanitizeFirestoreId(auditEntry.id, 'aud'));
-
-  const buildSecPayload = (ownerUid: string): Record<string, unknown> => {
-    const p: Record<string, unknown> = {
-      id: secId,
-      title: boundStr(section.title, 80, 'Sección'),
-      sortOrder: Math.min(1000, Math.max(0, Math.round(Number(section.sortOrder) || 0))),
-      active: section.active !== false,
-      ownerUid: sanitizeFirestoreId(ownerUid, 'usr'),
-      updatedAt: serverTimestamp(),
-    };
-    if (section.part && section.part.trim()) p.part = boundStr(section.part, 60);
-    if (section.note && section.note.trim()) p.note = boundStr(section.note, 160);
-    return p;
-  };
+  const scopedEmails = ensureEmailList(authorizedEmails, user.email);
 
   const finishUpload = beginPendingUpload(`Guardar sección ${secId}`);
   try {
     await runTransaction(db, async (tx) => {
       const existing = await tx.get(secRef);
       const preservedOwner = existing.exists()
-        ? String(existing.data().ownerUid || workspaceOwnerUid || user.uid)
-        : workspaceOwnerUid || user.uid;
-      tx.set(secRef, buildSecPayload(preservedOwner));
-      tx.set(audRef, buildAuditPayload(auditEntry, user.uid, authorizedEmails));
+        ? String(existing.data().ownerUid || user.uid)
+        : sanitizeFirestoreId(user.uid, 'usr');
+      tx.set(secRef, buildMenuSectionPayload(section, secId, preservedOwner));
+      tx.set(audRef, buildAuditPayload(auditEntry, user.uid, scopedEmails));
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `menu_sections/${secId}`);
+  } finally {
+    finishUpload();
+  }
+}
+
+export async function fsSeedMenuSections(
+  sections: MenuSectionConfig[],
+  user: User,
+  auditEntry: AuditLogEntry,
+  authorizedEmails: string[]
+): Promise<void> {
+  if (sections.length === 0) return;
+  assertPosPrimaryWriteAllowed('Inicializar secciones de carta');
+  const scopedEmails = ensureEmailList(authorizedEmails, user.email);
+  const audRef = doc(db, 'audit_logs', sanitizeFirestoreId(auditEntry.id, 'aud'));
+  const finishUpload = beginPendingUpload(`Inicializar ${sections.length} secciones`);
+  try {
+    await runTransaction(db, async (tx) => {
+      const normalized = sections.map((s) => {
+        const secId = sanitizeFirestoreId(s.id, 'sec').slice(0, 64);
+        return { section: s, secId, ref: doc(db, 'menu_sections', secId) };
+      });
+      const snaps = await Promise.all(normalized.map((item) => tx.get(item.ref)));
+      normalized.forEach((item, idx) => {
+        const snap = snaps[idx];
+        const ownerUid = snap.exists()
+          ? String(snap.data().ownerUid || user.uid)
+          : sanitizeFirestoreId(user.uid, 'usr');
+        tx.set(item.ref, buildMenuSectionPayload(item.section, item.secId, ownerUid));
+      });
+      tx.set(audRef, buildAuditPayload(auditEntry, user.uid, scopedEmails));
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'menu_sections');
+  } finally {
+    finishUpload();
+  }
+}
+
+export async function fsSwapMenuSectionOrder(
+  firstSection: MenuSectionConfig,
+  secondSection: MenuSectionConfig,
+  user: User,
+  auditEntry: AuditLogEntry,
+  authorizedEmails: string[]
+): Promise<void> {
+  assertPosPrimaryWriteAllowed('Reordenar secciones de carta');
+  const firstId = sanitizeFirestoreId(firstSection.id, 'sec').slice(0, 64);
+  const secondId = sanitizeFirestoreId(secondSection.id, 'sec').slice(0, 64);
+  const firstRef = doc(db, 'menu_sections', firstId);
+  const secondRef = doc(db, 'menu_sections', secondId);
+  const audRef = doc(db, 'audit_logs', sanitizeFirestoreId(auditEntry.id, 'aud'));
+  const scopedEmails = ensureEmailList(authorizedEmails, user.email);
+
+  const finishUpload = beginPendingUpload('Reordenar secciones');
+  try {
+    await runTransaction(db, async (tx) => {
+      const [firstSnap, secondSnap] = await Promise.all([tx.get(firstRef), tx.get(secondRef)]);
+      const firstOwner = firstSnap.exists()
+        ? String(firstSnap.data().ownerUid || user.uid)
+        : sanitizeFirestoreId(user.uid, 'usr');
+      const secondOwner = secondSnap.exists()
+        ? String(secondSnap.data().ownerUid || user.uid)
+        : sanitizeFirestoreId(user.uid, 'usr');
+      tx.set(firstRef, buildMenuSectionPayload(firstSection, firstId, firstOwner));
+      tx.set(secondRef, buildMenuSectionPayload(secondSection, secondId, secondOwner));
+      tx.set(audRef, buildAuditPayload(auditEntry, user.uid, scopedEmails));
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `menu_sections/${firstId}`);
   } finally {
     finishUpload();
   }
@@ -1675,7 +1750,7 @@ export async function fsFetchStaffClockPage(
   options?: { cursor?: QueryDocumentSnapshot<DocumentData> | null; pageSize?: number }
 ): Promise<PaginatedResult<TimeClockRecord>> {
   const email = (user.email || '').toLowerCase();
-  const isBootstrapAdmin = Boolean(user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
+  const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
   const pageSize = normalizePageSize(options?.pageSize, 50);
   const spec = buildPaginatedCollectionQuerySpec('staff_clock', email, isBootstrapAdmin, 'clockIn', 'desc', pageSize);
   const mapClockDoc = (d: QueryDocumentSnapshot<DocumentData>): TimeClockRecord => {
@@ -1740,26 +1815,40 @@ export async function fsFetchInventoryPage(
   const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
   const pageSize = normalizePageSize(options?.pageSize, 100);
   const spec = buildPaginatedCollectionQuerySpec('inventory', email, isBootstrapAdmin, 'clave', 'asc', pageSize);
+  const mapInvDoc = (d: QueryDocumentSnapshot<DocumentData>): InventoryItem => {
+    const x = d.data();
+    return {
+      clave: Number(x.clave) || Number(d.id) || 0,
+      descripcion: String(x.descripcion || ''),
+      unidad: String(x.unidad || 'PZA'),
+      categoria: String(x.categoria || 'GENERAL'),
+      costo: Number(x.costo) || 0,
+      stock: Number(x.stock) || 0,
+      minStock: Number(x.minStock) || 0,
+      ...(x.maxStock !== undefined && Number.isFinite(Number(x.maxStock)) && Number(x.maxStock) >= 0
+        ? { maxStock: Number(x.maxStock) }
+        : {}),
+    };
+  };
   try {
     const snap = await getDocs(buildFirestoreQueryFromSpec(spec, options?.cursor || null));
-    const items: InventoryItem[] = snap.docs.map((d) => {
-      const x = d.data();
-      return {
-        clave: Number(x.clave) || Number(d.id) || 0,
-        descripcion: String(x.descripcion || ''),
-        unidad: String(x.unidad || 'PZA'),
-        categoria: String(x.categoria || 'GENERAL'),
-        costo: Number(x.costo) || 0,
-        stock: Number(x.stock) || 0,
-        minStock: Number(x.minStock) || 0,
-        ...(x.maxStock !== undefined && Number.isFinite(Number(x.maxStock)) && Number(x.maxStock) >= 0
-          ? { maxStock: Number(x.maxStock) }
-          : {}),
-      };
-    });
+    const items = snap.docs.map(mapInvDoc);
     const nextCursor = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
     return { items, nextCursor, hasMore: snap.docs.length >= pageSize };
   } catch (error) {
+    if (isMissingIndexError(error) && !options?.cursor) {
+      try {
+        const fallbackQ = isBootstrapAdmin
+          ? query(collection(db, 'inventory'), limit(pageSize))
+          : query(collection(db, 'inventory'), where('authorizedEmails', 'array-contains', email), limit(pageSize));
+        const fallbackSnap = await getDocs(fallbackQ);
+        const items = fallbackSnap.docs.map(mapInvDoc).sort((a, b) => a.clave - b.clave);
+        return { items, nextCursor: null, hasMore: false };
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, 'inventory');
+        return { items: [], nextCursor: null, hasMore: false };
+      }
+    }
     handleFirestoreError(error, OperationType.LIST, 'inventory');
     return { items: [], nextCursor: null, hasMore: false };
   }
@@ -1768,7 +1857,10 @@ export async function fsFetchInventoryPage(
 export function subscribeShiftSalesWindow(
   user: User,
   windowStartIso: string,
-  onSales: (sales: Sale[]) => void,
+  onSales: (
+    sales: Sale[],
+    pagination?: { nextCursor: QueryDocumentSnapshot<DocumentData> | null; hasMore: boolean }
+  ) => void,
   onWarning?: (err: Error) => void
 ): () => void {
   const email = (user.email || '').toLowerCase();
@@ -1804,6 +1896,7 @@ export function subscribeShiftSalesWindow(
       pendingWriteDocCount,
       fromCache,
     });
+    const lastDoc = docs.length > 0 ? docs[docs.length - 1] : null;
     const list = docs
       .map(mapSaleDoc)
       .filter((s) => {
@@ -1811,7 +1904,7 @@ export function subscribeShiftSalesWindow(
         return Number.isFinite(ms) && ms >= startMs;
       })
       .sort((a, b) => a.paidAt.localeCompare(b.paidAt) || a.id.localeCompare(b.id));
-    onSales(list);
+    onSales(list, { nextCursor: lastDoc, hasMore: true });
   };
 
   const unsubPrimary = onSnapshot(
@@ -1971,24 +2064,25 @@ export async function fsSaveProduct(
   user: User,
   auditEntry: AuditLogEntry,
   authorizedEmails: string[],
-  workspaceOwnerUid: string
+  _workspaceOwnerUid: string
 ): Promise<void> {
   assertPosPrimaryWriteAllowed(`Guardar producto ${prod.name}`);
   const prodId = sanitizeFirestoreId(prod.key, 'prod').slice(0, 64);
   const path = `products/${prodId}`;
   const prodRef = doc(db, 'products', prodId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
+  const scopedEmails = ensureEmailList(authorizedEmails, user.email);
 
   const finishUpload = beginPendingUpload(`Guardar producto ${prod.name}`);
   try {
     await runTransaction(db, async (tx) => {
       const existingSnap = await tx.get(prodRef);
       const preservedOwnerUid = existingSnap.exists()
-        ? String(existingSnap.data().ownerUid || workspaceOwnerUid || user.uid)
-        : sanitizeFirestoreId(workspaceOwnerUid || user.uid, 'usr');
+        ? String(existingSnap.data().ownerUid || user.uid)
+        : sanitizeFirestoreId(user.uid, 'usr');
 
       tx.set(prodRef, buildProductPayload(prod, preservedOwnerUid));
-      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, authorizedEmails));
+      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, scopedEmails));
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -2095,6 +2189,7 @@ export async function fsSaveOrder(
   const ordRef = doc(db, 'orders', ordId);
   const cfgRef = doc(db, 'pos_config', 'main');
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
+  const scopedEmails = ensureEmailList(authorizedEmails, user.email);
 
   const finishUpload = beginPendingUpload(`Guardar comanda #${order.number}`);
   try {
@@ -2113,7 +2208,7 @@ export async function fsSaveOrder(
         : Math.max(1, Math.round(Number(order.number) || 1));
 
       const orderWithNum: Order = { ...order, number: nextNum };
-      tx.set(ordRef, buildOrderPayload(orderWithNum, user.uid, authorizedEmails, true));
+      tx.set(ordRef, buildOrderPayload(orderWithNum, user.uid, scopedEmails, true));
       if (cfgSnap.exists()) {
         tx.update(cfgRef, {
           nextOrderNumber: nextNum + 1,
@@ -2124,7 +2219,7 @@ export async function fsSaveOrder(
         ...auditEntry,
         detail: auditEntry.detail.replace(`#${order.number}`, `#${nextNum}`),
       };
-      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(syncedAudit, user.uid, authorizedEmails));
+      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(syncedAudit, user.uid, scopedEmails));
       return nextNum;
     });
     return assignedNumber;
@@ -2135,12 +2230,12 @@ export async function fsSaveOrder(
     if (isOfflineTransactionError(error)) {
       try {
         const batch = writeBatch(db);
-        batch.set(ordRef, buildOrderPayload(order, user.uid, authorizedEmails, true));
+        batch.set(ordRef, buildOrderPayload(order, user.uid, scopedEmails, true));
         batch.update(cfgRef, {
           nextOrderNumber: increment(1),
           updatedAt: serverTimestamp(),
         });
-        batch.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, authorizedEmails));
+        batch.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, scopedEmails));
         await batch.commit();
         return order.number;
       } catch (offlineErr) {
@@ -2244,6 +2339,7 @@ export async function fsSplitOrder(
   const origRef = doc(db, 'orders', origId);
   const cfgRef = doc(db, 'pos_config', 'main');
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
+  const scopedEmails = ensureEmailList(authorizedEmails, user.email);
 
   const finishUpload = beginPendingUpload(`Dividir cuenta #${updatedOriginal.number}`);
   try {
@@ -2265,7 +2361,7 @@ export async function fsSplitOrder(
         updatedAt: serverTimestamp(),
       });
       const syncedSplit: Order = { ...splitOrder, number: nextNum };
-      tx.set(doc(db, 'orders', newId), buildOrderPayload(syncedSplit, user.uid, authorizedEmails, true));
+      tx.set(doc(db, 'orders', newId), buildOrderPayload(syncedSplit, user.uid, scopedEmails, true));
       if (cfgSnap.exists()) {
         tx.update(cfgRef, {
           nextOrderNumber: nextNum + 1,
@@ -2276,7 +2372,7 @@ export async function fsSplitOrder(
         ...auditEntry,
         detail: auditEntry.detail.replace(`#${splitOrder.number}`, `#${nextNum}`),
       };
-      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(syncedAudit, user.uid, authorizedEmails));
+      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(syncedAudit, user.uid, scopedEmails));
       return nextNum;
     });
     return assignedNumber;
@@ -2292,12 +2388,12 @@ export async function fsSplitOrder(
           totalCents: Math.max(0, Math.round(updatedOriginal.totalCents)),
           updatedAt: serverTimestamp(),
         });
-        batch.set(doc(db, 'orders', newId), buildOrderPayload(splitOrder, user.uid, authorizedEmails, true));
+        batch.set(doc(db, 'orders', newId), buildOrderPayload(splitOrder, user.uid, scopedEmails, true));
         batch.update(cfgRef, {
           nextOrderNumber: increment(1),
           updatedAt: serverTimestamp(),
         });
-        batch.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, authorizedEmails));
+        batch.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, scopedEmails));
         await batch.commit();
         return splitOrder.number;
       } catch (offlineErr) {
@@ -2392,6 +2488,7 @@ export async function fsCloseAndPayOrder(
   const shiftRef = doc(db, 'shifts', shiftId);
   const cfgRef = doc(db, 'pos_config', 'main');
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
+  const scopedEmails = ensureEmailList(authorizedEmails, user.email);
 
   const buildSalePayload = (receiptCode: string): Record<string, unknown> => {
     const salePayload: Record<string, unknown> = {
@@ -2409,7 +2506,7 @@ export async function fsCloseAndPayOrder(
       paymentMethod: sale.paymentMethod,
       paidAt: serverTimestamp(),
       ownerUid: sanitizeFirestoreId(user.uid, 'usr'),
-      authorizedEmails: ensureEmailList(authorizedEmails),
+      authorizedEmails: scopedEmails,
     };
     if (typeof sale.amountCash === 'number') salePayload.amountCash = Math.round(sale.amountCash);
     if (typeof sale.amountCard === 'number') salePayload.amountCard = Math.round(sale.amountCard);
@@ -2475,7 +2572,7 @@ export async function fsCloseAndPayOrder(
       } else {
         tx.set(
           ordRef,
-          buildOrderPayload({ ...updatedOrder, status: 'closed', paid: true }, user.uid, authorizedEmails, true)
+          buildOrderPayload({ ...updatedOrder, status: 'closed', paid: true }, user.uid, scopedEmails, true)
         );
       }
       tx.set(saleRef, buildSalePayload(receiptCode));
@@ -2502,7 +2599,7 @@ export async function fsCloseAndPayOrder(
         ...auditEntry,
         detail: auditEntry.detail.replace(sale.receipt, receiptCode),
       };
-      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(syncedAudit, user.uid, authorizedEmails));
+      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(syncedAudit, user.uid, scopedEmails));
       return receiptCode;
     });
 
@@ -2535,7 +2632,7 @@ export async function fsCloseAndPayOrder(
           nextReceiptNumber: increment(1),
           updatedAt: serverTimestamp(),
         });
-        batch.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, authorizedEmails));
+        batch.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, scopedEmails));
         await batch.commit();
         return { assignedReceipt: sale.receipt };
       } catch (offlineErr) {
@@ -2610,6 +2707,7 @@ export async function fsOpenNewShift(
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
   const audRef = doc(db, 'audit_logs', audId);
   const email = (user.email || '').toLowerCase();
+  const scopedEmails = ensureEmailList(authorizedEmails, user.email);
   const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
 
   const finishUpload = beginPendingUpload('Abrir nuevo turno de caja');
@@ -2649,9 +2747,9 @@ export async function fsOpenNewShift(
         retirosCents: 0,
         depositosCents: 0,
         ownerUid: sanitizeFirestoreId(user.uid, 'usr'),
-        authorizedEmails: ensureEmailList(authorizedEmails),
+        authorizedEmails: scopedEmails,
       });
-      tx.set(audRef, buildAuditPayload(auditEntry, user.uid, authorizedEmails));
+      tx.set(audRef, buildAuditPayload(auditEntry, user.uid, scopedEmails));
     });
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('SHIFT_ALREADY_OPEN:')) {
@@ -2673,6 +2771,7 @@ export async function fsCreateInventoryItem(
   const itemId = sanitizeFirestoreId(String(item.clave), 'inv');
   const itemRef = doc(db, 'inventory', itemId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
+  const scopedEmails = ensureEmailList(authorizedEmails, user.email);
   const finishUpload = beginPendingUpload(`Crear insumo #${item.clave}`);
   try {
     await runTransaction(db, async (tx) => {
@@ -2692,10 +2791,10 @@ export async function fsCreateInventoryItem(
           ? { maxStock: Math.max(0, Number(item.maxStock)) }
           : {}),
         ownerUid: sanitizeFirestoreId(user.uid, 'usr'),
-        authorizedEmails: ensureEmailList(authorizedEmails),
+        authorizedEmails: scopedEmails,
         updatedAt: serverTimestamp(),
       });
-      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, authorizedEmails));
+      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, scopedEmails));
     });
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('ITEM_EXISTS:')) {
@@ -2800,6 +2899,7 @@ export async function fsSaveInventoryMovement(
   const itemId = sanitizeFirestoreId(String(item.clave), 'inv');
   const itemRef = doc(db, 'inventory', itemId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
+  const scopedEmails = ensureEmailList(authorizedEmails, user.email);
 
   const computeNextStock = (baseStock: number): number => {
     if (!movement) return baseStock;
@@ -2827,7 +2927,7 @@ export async function fsSaveInventoryMovement(
             item,
             existingData: snapData,
             fallbackOwnerUid: sanitizeFirestoreId(user.uid, 'usr'),
-            authorizedEmails: ensureEmailList(authorizedEmails),
+            authorizedEmails: scopedEmails,
             updatedAtValue: serverTimestamp(),
             overrideStock: nextStock,
             overrideCost: options?.updateCost ? Math.max(0, Number(item.costo) || 0) : undefined,
@@ -2861,11 +2961,11 @@ export async function fsSaveInventoryMovement(
           reason: boundStr(movement.reason, 200),
           user: boundStr(movement.user, 80),
           ownerUid: sanitizeFirestoreId(user.uid, 'usr'),
-          authorizedEmails: ensureEmailList(authorizedEmails),
+          authorizedEmails: scopedEmails,
         });
       }
 
-      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, authorizedEmails));
+      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, scopedEmails));
       return nextStock;
     });
     return finalStock;
@@ -2901,10 +3001,10 @@ export async function fsSaveInventoryMovement(
             reason: boundStr(movement.reason, 200),
             user: boundStr(movement.user, 80),
             ownerUid: sanitizeFirestoreId(user.uid, 'usr'),
-            authorizedEmails: ensureEmailList(authorizedEmails),
+            authorizedEmails: scopedEmails,
           });
         }
-        batch.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, authorizedEmails));
+        batch.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, scopedEmails));
         await batch.commit();
         return Math.max(0, Number(item.stock) || 0);
       } catch (offlineErr) {
@@ -3148,14 +3248,41 @@ function buildSanitizedPosConfigDoc(
   };
 }
 
+const RECONCILED_EMAILS_STORAGE_KEY = 'barbachu_reconciled_emails_sig_v1';
 let didReconcileAuthorizedEmails = false;
+
+function readPersistedReconciledSignature(): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    return window.localStorage.getItem(RECONCILED_EMAILS_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedReconciledSignature(sig: string): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage || !sig) return;
+    window.localStorage.setItem(RECONCILED_EMAILS_STORAGE_KEY, sig);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 async function reconcileMissingAuthorizedEmails(
   targetEmails: string[],
   options?: { callerUid?: string; callerEmail?: string; isBootstrapAdmin?: boolean; force?: boolean }
 ): Promise<{ emails: string[]; updatedCollections: number }> {
-  if (didReconcileAuthorizedEmails && !options?.force) {
-    return { emails: ensureEmailList(targetEmails), updatedCollections: 0 };
+  const inputSig = buildReconciledEmailsSignature(targetEmails, options?.callerEmail);
+  if (!options?.force) {
+    if (didReconcileAuthorizedEmails) {
+      return { emails: ensureEmailList(targetEmails), updatedCollections: 0 };
+    }
+    const persistedSig = readPersistedReconciledSignature();
+    if (persistedSig && persistedSig === inputSig) {
+      didReconcileAuthorizedEmails = true;
+      return { emails: ensureEmailList(targetEmails, options?.callerEmail), updatedCollections: 0 };
+    }
   }
   didReconcileAuthorizedEmails = true;
 
@@ -3248,6 +3375,7 @@ async function reconcileMissingAuthorizedEmails(
       // Non-fatal background reconciliation
     }
   }
+  writePersistedReconciledSignature(buildReconciledEmailsSignature(emails, options?.callerEmail));
   return { emails, updatedCollections };
 }
 
@@ -3294,29 +3422,37 @@ export async function fsUpdatePosPermissionsAndEmails(
   const emails = ensureEmailList(nextEmails);
   const cfgRef = doc(db, 'pos_config', 'main');
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
+  const auditEmails = ensureEmailList(emails, user.email);
 
   const finishUpload = beginPendingUpload('Actualizar permisos y accesos');
   try {
+    let emailsChanged = true;
     try {
-      await runTransaction(db, async (tx) => {
+      emailsChanged = await runTransaction(db, async (tx) => {
         const snap = await tx.get(cfgRef);
         if (!snap.exists()) {
           throw new Error('Configuración POS no inicializada en Firestore.');
         }
+        const prevEmails = snap.data()?.authorizedEmails;
+        const changed = !haveSameEmailList(prevEmails, emails);
         const sanitizedConfig = buildSanitizedPosConfigDoc(snap.data() || {}, user.uid, {
           permissions: nextPermissions,
           authorizedEmails: emails,
         });
         tx.set(cfgRef, sanitizedConfig);
-        tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, emails));
+        tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, auditEmails));
+        return changed;
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, 'pos_config/main');
       return;
     }
 
-    // Propagate authorizedEmails to workspace collections so newly authorized operators can list them.
-    // Executed outside pos_config/main try/catch so downstream docs never misreport pos_config/main permissions.
+    if (!emailsChanged) {
+      return;
+    }
+
+    // Propagate authorizedEmails to workspace collections only when email list actually changed, skipping unchanged docs.
     const callerEmail = (user.email || '').toLowerCase();
     const isBootstrap = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && callerEmail === BOOTSTRAPPED_ADMIN_EMAIL);
     const colsToSync = ['orders', 'sales', 'shifts', 'inventory', 'staff_users', 'staff_clock', 'pos_terminals'] as const;
@@ -3339,8 +3475,12 @@ export async function fsUpdatePosPermissionsAndEmails(
           : query(collection(db, colName), where('authorizedEmails', 'array-contains', callerEmail), limit(500));
         const snap = await getDocs(colQ);
         if (snap.empty) continue;
-        for (let i = 0; i < snap.docs.length; i += 400) {
-          const slice = snap.docs.slice(i, i + 400);
+        const docsToUpdate = snap.docs.filter(
+          (d) => !haveSameEmailList(d.data()?.authorizedEmails, emails)
+        );
+        if (docsToUpdate.length === 0) continue;
+        for (let i = 0; i < docsToUpdate.length; i += 400) {
+          const slice = docsToUpdate.slice(i, i + 400);
           const batch = writeBatch(db);
           for (const d of slice) {
             batch.update(d.ref, buildColUpdate(colName));
@@ -3356,6 +3496,7 @@ export async function fsUpdatePosPermissionsAndEmails(
         console.warn(`Non-fatal authorizedEmails propagation warning for ${colName}:`, colErr);
       }
     }
+    writePersistedReconciledSignature(buildReconciledEmailsSignature(emails, callerEmail));
   } finally {
     finishUpload();
   }
@@ -3369,12 +3510,13 @@ export async function fsRecordAudit(
   if (isPosSecondaryTabWriteLocked()) return;
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
   const audRef = doc(db, 'audit_logs', audId);
+  const scopedEmails = ensureEmailList(authorizedEmails, user.email);
   const finishUpload = beginPendingUpload('Registrar bitácora');
   try {
     await runTransaction(db, async (tx) => {
       const existing = await tx.get(audRef);
       if (existing.exists()) return;
-      tx.set(audRef, buildAuditPayload(auditEntry, user.uid, authorizedEmails));
+      tx.set(audRef, buildAuditPayload(auditEntry, user.uid, scopedEmails));
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `audit_logs/${audId}`);
@@ -3394,6 +3536,7 @@ export async function fsSaveTimeClock(
   const clkId = sanitizeFirestoreId(record.id, 'clk');
   const clkRef = doc(db, 'staff_clock', clkId);
   const audId = sanitizeFirestoreId(auditEntry.id, 'aud');
+  const scopedEmails = ensureEmailList(authorizedEmails, user.email);
 
   const finishUpload = beginPendingUpload(`Checador ${record.userName}`);
   try {
@@ -3409,7 +3552,7 @@ export async function fsSaveTimeClock(
           clockIn: serverTimestamp(),
           status: 'activo',
           ownerUid: sanitizeFirestoreId(user.uid, 'usr'),
-          authorizedEmails: ensureEmailList(authorizedEmails),
+          authorizedEmails: scopedEmails,
         });
       } else {
         if (!snap.exists() || snap.data().status === 'finalizado') {
@@ -3420,7 +3563,7 @@ export async function fsSaveTimeClock(
           status: 'finalizado',
         });
       }
-      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, authorizedEmails));
+      tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, scopedEmails));
     });
   } catch (error) {
     handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, `staff_clock/${clkId}`);
@@ -3809,13 +3952,13 @@ async function fetchFirestoreRolePermissions(
   let readError: unknown = null;
 
   try {
-    snap = await getDocFromServer(cfgRef);
-  } catch (serverErr) {
-    readError = serverErr;
+    snap = await getDoc(cfgRef);
+  } catch (cacheErr) {
+    readError = cacheErr;
     try {
-      snap = await getDoc(cfgRef);
-    } catch (cacheErr) {
-      readError = cacheErr || serverErr;
+      snap = await getDocFromServer(cfgRef);
+    } catch (serverErr) {
+      readError = serverErr || cacheErr;
       snap = null;
     }
   }
@@ -3880,11 +4023,11 @@ async function fetchFirestoreUserRoleIfNonAdmin(user: User): Promise<{ isAdmin: 
     return { isAdmin: true, role: 'admin' };
   }
   try {
-    const adminSnap = await getDocFromServer(doc(db, 'admins', user.uid));
+    const adminSnap = await getDoc(doc(db, 'admins', user.uid));
     if (adminSnap.exists()) return { isAdmin: true, role: 'admin' };
   } catch {
     try {
-      const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+      const adminSnap = await getDocFromServer(doc(db, 'admins', user.uid));
       if (adminSnap.exists()) return { isAdmin: true, role: 'admin' };
     } catch {
       // Proceed to /users/{uid} lookup
@@ -3893,13 +4036,13 @@ async function fetchFirestoreUserRoleIfNonAdmin(user: User): Promise<{ isAdmin: 
 
   const userRef = doc(db, 'users', user.uid);
   try {
-    const userSnap = await getDocFromServer(userRef);
+    const userSnap = await getDoc(userRef);
     if (!userSnap.exists()) return { isAdmin: false, role: null };
     const r = userSnap.data()?.role;
     return { isAdmin: false, role: typeof r === 'string' && r.trim() ? r.trim().toLowerCase() : null };
   } catch {
     try {
-      const userSnap = await getDoc(userRef);
+      const userSnap = await getDocFromServer(userRef);
       if (!userSnap.exists()) return { isAdmin: false, role: null };
       const r = userSnap.data()?.role;
       return { isAdmin: false, role: typeof r === 'string' && r.trim() ? r.trim().toLowerCase() : null };
@@ -4023,14 +4166,16 @@ export async function fsVerifyEmployeePinFromFirestore(
   try {
     let snap: { exists: () => boolean; id: string; data: () => DocumentData | undefined } | null = null;
     try {
-      snap = await getDocFromServer(staffRef);
-    } catch (serverErr) {
-      lastReadError = serverErr;
+      snap = await getDoc(staffRef);
+      if (!snap.exists()) {
+        snap = await getDocFromServer(staffRef);
+      }
+    } catch (cacheErr) {
+      lastReadError = cacheErr;
       try {
-        const cacheSnap = await getDoc(staffRef);
-        snap = cacheSnap;
-      } catch (cacheErr) {
-        lastReadError = cacheErr || serverErr;
+        snap = await getDocFromServer(staffRef);
+      } catch (serverErr) {
+        lastReadError = serverErr || cacheErr;
         snap = null;
       }
     }
@@ -4319,7 +4464,7 @@ export async function upsertTerminalHeartbeat(
   const now = Date.now();
   const prev = lastHeartbeatByDevice.get(cleanId);
 
-  if (!options?.force && prev && prev.fingerprint === fingerprint && now - prev.sentAt < 15_000) {
+  if (!options?.force && prev && prev.fingerprint === fingerprint && now - prev.sentAt < 110_000) {
     return;
   }
 

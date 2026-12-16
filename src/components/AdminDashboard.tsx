@@ -280,6 +280,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [auditError, setAuditError] = useState<string | null>(null);
   const [hasMoreAudit, setHasMoreAudit] = useState<boolean>(false);
   const auditCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const auditLoadedOnceRef = useRef<boolean>(false);
 
   const refreshAuditFromCloud = useCallback(async () => {
     if (!firebaseUser) return;
@@ -331,7 +332,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [firebaseUser, auditLoadingMore, setState]);
 
   useEffect(() => {
-    if (!firebaseUser || activeTab !== 'alertas') return;
+    auditLoadedOnceRef.current = false;
+    auditCursorRef.current = null;
+  }, [firebaseUser?.uid]);
+
+  useEffect(() => {
+    if (!firebaseUser || activeTab !== 'alertas' || auditLoadedOnceRef.current) return;
+    auditLoadedOnceRef.current = true;
     void refreshAuditFromCloud();
   }, [firebaseUser, activeTab, refreshAuditFromCloud]);
 
@@ -1678,6 +1685,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               authorizedEmails={authorizedEmails}
               actingAdminName={actingAdminName}
               isAdminAuthorized={isAdminAuthorized}
+              sections={adminMenuSections}
               notify={notify}
             />
           ) : (

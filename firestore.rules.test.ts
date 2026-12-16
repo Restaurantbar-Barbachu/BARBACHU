@@ -274,4 +274,32 @@ assert.ok(
     rulesText.slice(rulesText.indexOf('match /pos_terminals/{terminalId}'), rulesText.indexOf('match /digital_menu_orders/{orderId}')).includes('hasPosAccess()'),
   'Orders, sales, shifts, and pos_terminals must enforce server-side hasPosAccess()'
 );
+assert.ok(
+  !listGuardBlock.includes('.lower()'),
+  'canListWorkspaceDoc must not call .lower() inside allow list so Firestore static query analysis matches array-contains'
+);
+assert.ok(
+  rulesText.slice(rulesText.indexOf('match /staff_users/{staffId}'), rulesText.indexOf('match /staff_clock/{clockId}')).includes('allow list: if isAdmin() || (canListWorkspaceDoc() && hasPosAccess());') &&
+    rulesText.slice(rulesText.indexOf('match /audit_logs/{auditId}'), rulesText.indexOf('match /pos_terminals/{terminalId}')).includes('allow list: if isAdmin() || (canListWorkspaceDoc() && hasPosAccess());'),
+  'staff_users and audit_logs list rules must allow verified admins alongside statically scoped hasPosAccess() workspace queries'
+);
+assert.ok(
+  rulesText.slice(rulesText.indexOf('match /test/{docId}'), rulesText.indexOf('match /users/{userId}')).includes("docId == 'connection'"),
+  '/test/{docId} must restrict reads to the singleton connection document'
+);
+assert.ok(
+  rulesText.slice(rulesText.indexOf('match /pos_config/{configId}'), rulesText.indexOf('match /products/{productId}')).includes("configId == 'main'"),
+  '/pos_config/{configId} must restrict get/create/update to the singleton main document'
+);
+assert.ok(
+  rulesText.slice(rulesText.indexOf('match /products/{productId}'), rulesText.indexOf('match /orders/{orderId}')).includes('hasPosAccess()') &&
+    rulesText.slice(rulesText.indexOf('match /menu_sections/{sectionId}'), rulesText.indexOf('match /menu_order_status/{orderId}')).includes('hasPosAccess()'),
+  'Non-published products and hidden menu_sections must only be readable by active POS staff (hasPosAccess())'
+);
+assert.ok(
+  rulesText.slice(rulesText.indexOf('match /inventory_movements/{movementId}'), rulesText.indexOf('match /staff_users/{staffId}')).includes('userEmail() in incoming().authorizedEmails'),
+  'inventory_movements create rule must bind userEmail() in incoming().authorizedEmails for non-admin cashiers'
+);
+
+
 

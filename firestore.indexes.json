@@ -99,6 +99,14 @@
       ]
     },
     {
+      "collectionGroup": "staff_users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "authorizedEmails", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "id", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "pos_terminals",
       "queryScope": "COLLECTION",
       "fields": [

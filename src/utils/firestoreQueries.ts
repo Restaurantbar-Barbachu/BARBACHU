@@ -138,3 +138,40 @@ export function isMissingIndexError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
   return code === 'failed-precondition' || msg.includes('requires an index') || msg.includes('index');
 }
+
+export function normalizeSortedEmailList(emails: readonly unknown[] | undefined | null): string[] {
+  if (!Array.isArray(emails)) return [];
+  const set = new Set<string>();
+  for (const item of emails) {
+    if (typeof item === 'string') {
+      const clean = item.trim().toLowerCase();
+      if (clean) set.add(clean);
+    }
+  }
+  return Array.from(set).sort();
+}
+
+export function haveSameEmailList(
+  a: readonly unknown[] | undefined | null,
+  b: readonly unknown[] | undefined | null
+): boolean {
+  const left = normalizeSortedEmailList(a);
+  const right = normalizeSortedEmailList(b);
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
+export function buildReconciledEmailsSignature(
+  emails: readonly unknown[] | undefined | null,
+  callerEmail?: string | null
+): string {
+  const combined = [...normalizeSortedEmailList(emails)];
+  if (typeof callerEmail === 'string' && callerEmail.trim()) {
+    combined.push(callerEmail.trim().toLowerCase());
+  }
+  return normalizeSortedEmailList(combined).join(',');
+}
+

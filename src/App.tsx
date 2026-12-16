@@ -20,7 +20,10 @@ import {
   startPosTabCoordinator,
   stopPosTabCoordinator,
 } from './utils/posTabCoordinator';
-import { isFirestoreInternalAssertionError } from './utils/firestoreRecovery';
+import {
+  isFirestoreInternalAssertionError,
+  shouldPurgePersistenceOnReset,
+} from './utils/firestoreRecovery';
 import { clearStaleSwAndCaches, isDynamicImportError, lazyWithRetry } from './utils/lazyWithRetry';
 
 const PosView = lazyWithRetry(
@@ -73,12 +76,11 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
   handleReset = async (forceMemoryMode = false) => {
     this.setState({ resetting: true });
-    const rawMsg = this.state.error?.message || '';
     const isChunkError = isDynamicImportError(this.state.error);
-    const isFsRelated =
-      isFirestoreInternalAssertionError(this.state.error) ||
-      forceMemoryMode ||
-      rawMsg.includes('"operationType"');
+    const shouldPurge = shouldPurgePersistenceOnReset({
+      error: this.state.error,
+      forceMemoryMode,
+    });
     if (isChunkError || forceMemoryMode) {
       try {
         await clearStaleSwAndCaches();
@@ -86,7 +88,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
         // Proceed with reload even if cache cleanup reported an error
       }
     }
-    if (isFsRelated) {
+    if (shouldPurge) {
       try {
         await purgeFirestorePersistenceCache({ forceMemoryMode });
       } catch {
@@ -95,7 +97,6 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     }
     this.setState({ isExiting: true });
     await new Promise((resolve) => setTimeout(resolve, 230));
-    this.setState({ hasError: false, error: undefined, errorInfo: undefined, resetting: false, isExiting: false });
     window.location.reload();
   };
 

@@ -7,6 +7,7 @@ import {
   extractErrorMessage,
   isFirestoreInternalAssertionError,
   isFirestorePermissionError,
+  shouldPurgePersistenceOnReset,
 } from './firestoreRecovery';
 
 test('isFirestoreInternalAssertionError detects raw SDK b7de/b815 and JSON-wrapped errors', () => {
@@ -112,3 +113,28 @@ test('evaluateRecoveryAction prevents infinite reload loops by falling back to m
     'manual_prompt'
   );
 });
+
+test('shouldPurgePersistenceOnReset avoids terminating db on permission errors unless safe mode is requested', () => {
+  assert.equal(
+    shouldPurgePersistenceOnReset({
+      error: new Error(JSON.stringify({ error: 'Missing or insufficient permissions.', operationType: 'list', path: 'staff_users' })),
+      forceMemoryMode: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldPurgePersistenceOnReset({
+      error: new Error(JSON.stringify({ error: 'Missing or insufficient permissions.', operationType: 'list', path: 'staff_users' })),
+      forceMemoryMode: true,
+    }),
+    true
+  );
+  assert.equal(
+    shouldPurgePersistenceOnReset({
+      error: new Error('FIRESTORE (13.4.0) INTERNAL ASSERTION FAILED: Unexpected state (ID: b815)'),
+      forceMemoryMode: false,
+    }),
+    true
+  );
+});
+

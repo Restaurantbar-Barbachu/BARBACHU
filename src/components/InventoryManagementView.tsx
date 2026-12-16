@@ -109,6 +109,8 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
   const [loadingMoreMovements, setLoadingMoreMovements] = useState<boolean>(false);
   const [hasMoreMovements, setHasMoreMovements] = useState<boolean>(false);
   const movementsCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const movementsLoadedOnceRef = useRef<boolean>(false);
+  const inventoryLoadedOnceRef = useRef<boolean>(false);
 
   const canEditInventoryMeta = isFirebaseAdmin || state.activeUser.role === 'admin';
 
@@ -174,9 +176,57 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
   }, [firebaseUser, loadingMoreMovements, setState]);
 
   useEffect(() => {
+    movementsLoadedOnceRef.current = false;
+    inventoryLoadedOnceRef.current = false;
+    movementsCursorRef.current = null;
+  }, [firebaseUser?.uid]);
+
+  useEffect(() => {
     if (!firebaseUser) return;
-    void refreshInventoryFromCloud();
-  }, [firebaseUser, activeSubTab, refreshInventoryFromCloud]);
+    if (Object.keys(state.inventory || {}).length === 0 && !inventoryLoadedOnceRef.current) {
+      inventoryLoadedOnceRef.current = true;
+      void fsFetchAllInventorySnapshot(firebaseUser)
+        .then((invSnap) => {
+          setState((prev) => ({
+            ...prev,
+            inventory: invSnap.complete
+              ? invSnap.inventory
+              : { ...(prev.inventory || {}), ...invSnap.inventory },
+          }));
+        })
+        .catch(() => {
+          inventoryLoadedOnceRef.current = false;
+        });
+    }
+    if (activeSubTab === 'historial' && !movementsLoadedOnceRef.current) {
+      movementsLoadedOnceRef.current = true;
+      setCloudSyncing(true);
+      void fsFetchInventoryMovementsPage(firebaseUser, { pageSize: 100 })
+        .then((movPage) => {
+          movementsCursorRef.current = movPage.nextCursor;
+          setHasMoreMovements(movPage.hasMore);
+          setState((prev) => ({
+            ...prev,
+            inventoryMovements: mergeRecordsUpsert(
+              prev.inventoryMovements || [],
+              movPage.items,
+              (m) => m.id
+            ).sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)),
+          }));
+        })
+        .catch((err) => {
+          movementsLoadedOnceRef.current = false;
+          setCloudError(
+            err instanceof Error
+              ? err.message
+              : 'No se pudo actualizar movimientos desde Firestore.'
+          );
+        })
+        .finally(() => {
+          setCloudSyncing(false);
+        });
+    }
+  }, [firebaseUser, activeSubTab, state.inventory, setState]);
 
   const openEditMetaModal = (item: InventoryItem) => {
     setEditMetaItem(item);

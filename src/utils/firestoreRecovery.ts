@@ -85,3 +85,11 @@ export function evaluateRecoveryAction(params: {
   }
   return 'reload_clean_idb';
 }
+
+export function shouldPurgePersistenceOnReset(params: {
+  error: unknown;
+  forceMemoryMode: boolean;
+}): boolean {
+  return Boolean(params.forceMemoryMode || isFirestoreInternalAssertionError(params.error));
+}
+

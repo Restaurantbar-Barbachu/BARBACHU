@@ -130,6 +130,7 @@ import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
   formatGoogleAuthError,
+  isFirestoreClientTerminated,
   recoverFromFirestoreInternalError,
   resolveGoogleRedirectResult,
   signInWithGoogle,
@@ -434,6 +435,10 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   useEffect(() => {
     const activeUser = firebaseUserRef.current;
     if (!authReady || !activeUser || !firebaseUserUid) return;
+    if (isFirestoreClientTerminated()) {
+      window.location.reload();
+      return;
+    }
     let active = true;
     let unsubWorkspace: (() => void) | null = null;
     let unsubTerminals: (() => void) | null = null;
@@ -493,21 +498,6 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           },
           onProducts: (products) => setState((prev) => ({ ...prev, products })),
           onOrders: (orders) => setState((prev) => ({ ...prev, orders })),
-          onSales: (sales, pagination) => {
-            if (pagination && !hasLoadedExtraSalesRef.current) {
-              salesNextCursorRef.current = pagination.nextCursor;
-              setHasMoreSales(pagination.hasMore);
-            }
-            workspaceSalesRef.current = sales;
-            setState((prev) => ({
-              ...prev,
-              sales: mergeAndSortSales(
-                olderSalesRef.current,
-                workspaceSalesRef.current,
-                shiftWindowSalesRef.current
-              ),
-            }));
-          },
           onShift: (shift) => setState((prev) => ({ ...prev, shift })),
           onInventory: (inventory) => setState((prev) => ({ ...prev, inventory })),
           onMovements: (inventoryMovements) =>
@@ -577,6 +567,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       historyCoverageCompleteRef.current = true;
       historyFetchPromiseRef.current = null;
       salesNextCursorRef.current = null;
+      setHasMoreSales(false);
       if (unsubWorkspace) unsubWorkspace();
       if (unsubTerminals) unsubTerminals();
       if (unsubSyncPulse) unsubSyncPulse();
@@ -604,7 +595,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   });
 
   useEffect(() => {
-    if (!firebaseUser || !workspaceAuthorized || cloudBooting) return;
+    if (!firebaseUser || !workspaceAuthorized || !posAccessAllowed || cloudBooting) return;
     let active = true;
 
     if ((view === 'admin' || view === 'history' || view === 'dashboard' || view === 'reports') && !loadedOnDemandViewsRef.current.audit) {
@@ -673,7 +664,11 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     const unsubShiftSales = subscribeShiftSalesWindow(
       activeUser,
       windowStartIso,
-      (shiftSales) => {
+      (shiftSales, pagination) => {
+        if (pagination && !hasLoadedExtraSalesRef.current) {
+          salesNextCursorRef.current = pagination.nextCursor;
+          setHasMoreSales(pagination.hasMore);
+        }
         shiftWindowSalesRef.current = shiftSales;
         setState((prev) => ({
           ...prev,
@@ -749,7 +744,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     if (!isOnline) {
       return () => window.clearTimeout(initialTimer);
     }
-    const intervalId = window.setInterval(pushHeartbeat, 45000);
+    const intervalId = window.setInterval(pushHeartbeat, 120000);
     return () => {
       window.clearTimeout(initialTimer);
       window.clearInterval(intervalId);

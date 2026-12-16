@@ -21,6 +21,8 @@ import { uid } from '../core';
 import {
   fsDeleteMenuSection,
   fsSaveMenuSection,
+  fsSeedMenuSections,
+  fsSwapMenuSectionOrder,
   sanitizeFirestoreId,
   subscribeAdminMenuSections,
 } from '../lib/firestoreSync';
@@ -327,6 +329,7 @@ interface MenuSectionsManagerProps {
   authorizedEmails: string[];
   actingAdminName: string;
   isAdminAuthorized: boolean;
+  sections?: MenuSectionConfig[];
   notify: (msg: string) => void;
 }
 
@@ -336,20 +339,24 @@ export const MenuSectionsManager: React.FC<MenuSectionsManagerProps> = ({
   authorizedEmails,
   actingAdminName,
   isAdminAuthorized,
+  sections: sectionsProp,
   notify,
 }) => {
-  const [sections, setSections] = useState<MenuSectionConfig[]>([]);
+  const [localSections, setLocalSections] = useState<MenuSectionConfig[]>([]);
   const [editingSec, setEditingSec] = useState<MenuSectionConfig | null>(null);
   const [isNewSec, setIsNewSec] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [confirmDelete, setConfirmDelete] = useState<MenuSectionConfig | null>(null);
 
   useEffect(() => {
+    if (sectionsProp !== undefined) return;
     const unsub = subscribeAdminMenuSections((list) => {
-      setSections(list);
+      setLocalSections(list);
     });
     return unsub;
-  }, []);
+  }, [sectionsProp]);
+
+  const sections = sectionsProp !== undefined ? sectionsProp : localSections;
 
   const displaySections: MenuSectionConfig[] =
     sections.length > 0
@@ -370,25 +377,22 @@ export const MenuSectionsManager: React.FC<MenuSectionsManagerProps> = ({
     }
     setSaving(true);
     try {
-      for (let i = 0; i < RESTAURANT_MENU_SECTIONS.length; i += 1) {
-        const s = RESTAURANT_MENU_SECTIONS[i];
-        const cfg: MenuSectionConfig = {
-          id: s.id,
-          title: s.title,
-          part: s.part,
-          note: s.note,
-          sortOrder: s.sortOrder ?? i + 1,
-          active: true,
-        };
-        const audit: AuditLogEntry = {
-          id: uid(),
-          at: new Date().toISOString(),
-          user: actingAdminName,
-          action: 'Sección de carta inicializada',
-          detail: `${cfg.title} (${cfg.id})`,
-        };
-        await fsSaveMenuSection(cfg, firebaseUser, workspaceOwnerUid, audit, authorizedEmails);
-      }
+      const seedList: MenuSectionConfig[] = RESTAURANT_MENU_SECTIONS.map((s, i) => ({
+        id: s.id,
+        title: s.title,
+        part: s.part,
+        note: s.note,
+        sortOrder: s.sortOrder ?? i + 1,
+        active: true,
+      }));
+      const audit: AuditLogEntry = {
+        id: uid(),
+        at: new Date().toISOString(),
+        user: actingAdminName,
+        action: 'Secciones de carta inicializadas',
+        detail: `${seedList.length} secciones predeterminadas sincronizadas`,
+      };
+      await fsSeedMenuSections(seedList, firebaseUser, audit, authorizedEmails);
       notify('Secciones predeterminadas sincronizadas en Firestore.');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Error sincronizando secciones.');
@@ -455,30 +459,16 @@ export const MenuSectionsManager: React.FC<MenuSectionsManagerProps> = ({
 
     setSaving(true);
     try {
-      const now = new Date().toISOString();
-      await fsSaveMenuSection(
+      await fsSwapMenuSectionOrder(
         { ...a, sortOrder: nextOrderA },
-        firebaseUser,
-        workspaceOwnerUid,
-        {
-          id: uid(),
-          at: now,
-          user: actingAdminName,
-          action: 'Orden de sección actualizado',
-          detail: `${a.title} → orden ${nextOrderA}`,
-        },
-        authorizedEmails
-      );
-      await fsSaveMenuSection(
         { ...b, sortOrder: nextOrderB },
         firebaseUser,
-        workspaceOwnerUid,
         {
           id: uid(),
-          at: now,
+          at: new Date().toISOString(),
           user: actingAdminName,
           action: 'Orden de sección actualizado',
-          detail: `${b.title} → orden ${nextOrderB}`,
+          detail: `${a.title} ↔ ${b.title} (${nextOrderA}/${nextOrderB})`,
         },
         authorizedEmails
       );

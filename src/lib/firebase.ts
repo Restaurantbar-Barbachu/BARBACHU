@@ -190,6 +190,12 @@ function createResilientFirestore(): Firestore {
 // CRITICAL: Configure Firestore with named database ID and resilient offline persistence
 export const db = createResilientFirestore();
 
+let firestoreTerminated = false;
+
+export function isFirestoreClientTerminated(): boolean {
+  return firestoreTerminated;
+}
+
 function deleteIndexedDbByName(dbName: string): Promise<void> {
   if (typeof window === 'undefined' || !('indexedDB' in window) || !dbName) {
     return Promise.resolve();
@@ -249,7 +255,10 @@ function clearFirestoreWebStorageKeys(): void {
   }
 }
 
-export async function purgeFirestorePersistenceCache(options?: { forceMemoryMode?: boolean }): Promise<void> {
+export async function purgeFirestorePersistenceCache(options?: {
+  forceMemoryMode?: boolean;
+  skipTerminate?: boolean;
+}): Promise<void> {
   if (options?.forceMemoryMode && typeof window !== 'undefined') {
     try {
       window.sessionStorage.setItem(FIRESTORE_CACHE_MODE_KEY, 'memory');
@@ -258,24 +267,27 @@ export async function purgeFirestorePersistenceCache(options?: { forceMemoryMode
     }
   }
 
-  // Terminate with short timeout so a wedged AsyncQueue never hangs recovery
-  await Promise.race([
-    (async () => {
-      try {
-        await terminate(db);
-        await clearIndexedDbPersistence(db);
-      } catch {
-        // Ignore if already terminated or failed
-      }
-    })(),
-    new Promise<void>((resolve) => {
-      if (typeof window !== 'undefined') {
-        window.setTimeout(resolve, 800);
-      } else {
-        resolve();
-      }
-    }),
-  ]);
+  if (!options?.skipTerminate) {
+    firestoreTerminated = true;
+    // Terminate with short timeout so a wedged AsyncQueue never hangs recovery
+    await Promise.race([
+      (async () => {
+        try {
+          await terminate(db);
+          await clearIndexedDbPersistence(db);
+        } catch {
+          // Ignore if already terminated or failed
+        }
+      })(),
+      new Promise<void>((resolve) => {
+        if (typeof window !== 'undefined') {
+          window.setTimeout(resolve, 800);
+        } else {
+          resolve();
+        }
+      }),
+    ]);
+  }
 
   const dbNames = new Set<string>(
     buildFirestoreIndexedDbNames(firebaseConfig.projectId, configuredDatabaseId)
@@ -325,7 +337,7 @@ export async function recoverFromFirestoreInternalError(error: unknown): Promise
     });
 
     if (action === 'manual_prompt') {
-      await purgeFirestorePersistenceCache({ forceMemoryMode: true });
+      await purgeFirestorePersistenceCache({ forceMemoryMode: true, skipTerminate: true });
       return false;
     }
 
