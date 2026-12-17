@@ -4,6 +4,7 @@ bun.lock
 
 # Build outputs & generated assets
 dist/
+dist-server/
 dist-ssr/
 dev-dist/
 .build-outputs/

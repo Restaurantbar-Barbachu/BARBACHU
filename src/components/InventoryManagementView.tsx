@@ -4,10 +4,15 @@ import type { User } from 'firebase/auth';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   AlertTriangle,
+  Ban,
   Bell,
   BookOpen,
+  Check,
   Download,
   Edit3,
+  Eye,
+  EyeOff,
+  Flame,
   Loader2,
   Package,
   Plus,
@@ -16,10 +21,11 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Wine,
   X,
 } from 'lucide-react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
-import { FullPosState, InventoryItem, InventoryMovement, AuditLogEntry } from '../types';
+import { AuditLogEntry, FullPosState, InventoryItem, InventoryMovement, SoftProduct } from '../types';
 import { formatMoney } from '../storage';
 import { uid } from '../core';
 import {
@@ -34,12 +40,21 @@ import {
   fsFetchAllInventorySnapshot,
   fsFetchInventoryMovementsPage,
   fsSaveInventoryMovement,
+  fsSaveProduct,
   fsUpdateInventoryItemMetadata,
   fsVerifyAnyAdminPinFromFirestore,
 } from '../lib/firestoreSync';
 import { downloadCsvFile } from '../utils/csv';
 import { verifyPinSecret } from '../utils/pinSecurity';
 import { mergeRecordsUpsert } from '../utils/salesWindow';
+import {
+  classifyIngredientLevel,
+  computeInventoryFillRatio,
+  computeRestaurantStockSummary,
+  filterCatalogProductsStock,
+  type ProductStationFilter,
+  type ProductStockFilterMode,
+} from '../utils/inventoryStock';
 import { IosPinPadModal } from './IosPinPadModal';
 
 interface InventoryManagementViewProps {
@@ -47,6 +62,7 @@ interface InventoryManagementViewProps {
   setState: React.Dispatch<React.SetStateAction<FullPosState>>;
   firebaseUser: User | null;
   authorizedEmails: string[];
+  workspaceOwnerUid?: string;
   notify: (msg: string) => void;
   isFirebaseAdmin: boolean;
 }
@@ -56,13 +72,21 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
   setState,
   firebaseUser,
   authorizedEmails,
+  workspaceOwnerUid,
   notify,
   isFirebaseAdmin,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'insumos' | 'nuevo' | 'alertas' | 'historial'>('insumos');
+  const [activeSubTab, setActiveSubTab] = useState<'insumos' | 'productos' | 'nuevo' | 'alertas' | 'historial'>('insumos');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('TODOS');
   const [onlyLowStock, setOnlyLowStock] = useState<boolean>(false);
+
+  // Catalog Products Stock state
+  const [productSearch, setProductSearch] = useState<string>('');
+  const [productStationFilter, setProductStationFilter] = useState<ProductStationFilter>('todas');
+  const [productCatFilter, setProductCatFilter] = useState<string>('TODOS');
+  const [productModeFilter, setProductModeFilter] = useState<ProductStockFilterMode>('all');
+  const [updatingProductKey, setUpdatingProductKey] = useState<string | null>(null);
 
   // New Insumo / Product form state
   const [newClave, setNewClave] = useState<string>(() => String(Date.now().toString().slice(-5)));
@@ -129,7 +153,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
         ...prev,
         inventory: invSnap.complete
           ? invSnap.inventory
-          : { ...(prev.inventory || {}), ...invSnap.inventory },
+          : { ...prev.inventory, ...invSnap.inventory },
         inventoryMovements: mergeRecordsUpsert(
           prev.inventoryMovements || [],
           movPage.items,
@@ -191,7 +215,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
             ...prev,
             inventory: invSnap.complete
               ? invSnap.inventory
-              : { ...(prev.inventory || {}), ...invSnap.inventory },
+              : { ...prev.inventory, ...invSnap.inventory },
           }));
         })
         .catch(() => {
@@ -252,6 +276,33 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
   useDialogA11y(isGuideOpen, () => setIsGuideOpen(false));
 
   const inventoryList = useMemo(() => Object.values(state.inventory || {}), [state.inventory]);
+  const catalogProducts = useMemo(() => state.products || [], [state.products]);
+
+  const stockSummary = useMemo(
+    () => computeRestaurantStockSummary(inventoryList, catalogProducts),
+    [inventoryList, catalogProducts]
+  );
+
+  const productCategories = useMemo(() => {
+    const set = new Set(catalogProducts.map((p) => p.category).filter(Boolean));
+    return ['TODOS', ...Array.from(set).sort((a, b) => a.localeCompare(b, 'es'))];
+  }, [catalogProducts]);
+
+  const filteredCatalogProducts = useMemo(
+    () =>
+      filterCatalogProductsStock(catalogProducts, {
+        search: productSearch,
+        station: productStationFilter,
+        category: productCatFilter,
+        mode: productModeFilter,
+      }),
+    [catalogProducts, productSearch, productStationFilter, productCatFilter, productModeFilter]
+  );
+
+  const soldOutCatalogProducts = useMemo(
+    () => catalogProducts.filter((p) => Boolean(p.soldOut)),
+    [catalogProducts]
+  );
 
   const categories = useMemo(() => {
     const set = new Set(inventoryList.map((i) => i.categoria).filter(Boolean));
@@ -276,6 +327,61 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
       return matchCat && matchLow && matchQ;
     });
   }, [inventoryList, searchQuery, categoryFilter, onlyLowStock]);
+
+  const handleUpdateProductStockFlags = async (
+    prod: SoftProduct,
+    patch: Partial<Pick<SoftProduct, 'soldOut' | 'saleEnabled'>>
+  ) => {
+    if (!canEditInventoryMeta) {
+      notify('Solo un Administrador puede cambiar la disponibilidad de productos en el catálogo.');
+      return;
+    }
+    setUpdatingProductKey(prod.key);
+    const updatedProd: SoftProduct = {
+      ...prod,
+      ...patch,
+    };
+    const statusParts: string[] = [];
+    if (patch.soldOut !== undefined) {
+      statusParts.push(patch.soldOut ? 'AGOTADO' : 'DISPONIBLE');
+    }
+    if (patch.saleEnabled !== undefined) {
+      statusParts.push(patch.saleEnabled ? 'HABILITADO' : 'OCULTO');
+    }
+    const auditEntry: AuditLogEntry = {
+      id: uid(),
+      at: new Date().toISOString(),
+      user: state.activeUser.name,
+      action: 'Stock de Producto Actualizado',
+      detail: `${prod.name} (${prod.key}): ${statusParts.join(' · ')}`,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      products: prev.products.map((p) => (p.key === prod.key ? updatedProd : p)),
+      audit: [...prev.audit, auditEntry],
+    }));
+
+    if (firebaseUser) {
+      try {
+        await fsSaveProduct(
+          updatedProd,
+          firebaseUser,
+          auditEntry,
+          authorizedEmails,
+          workspaceOwnerUid || firebaseUser.uid
+        );
+        notify(`"${prod.name}" actualizado (${statusParts.join(' · ')}).`);
+      } catch (err) {
+        notify(`Error guardando disponibilidad en Firestore: ${err instanceof Error ? err.message : 'Sin permisos'}`);
+      } finally {
+        setUpdatingProductKey(null);
+      }
+    } else {
+      setUpdatingProductKey(null);
+      notify(`"${prod.name}" actualizado (${statusParts.join(' · ')}).`);
+    }
+  };
 
   const handleRegisterItem = (e: React.FormEvent) => {
     e.preventDefault();
@@ -674,11 +780,11 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                 <Package className="w-5 h-5" />
               </span>
               <h2 className="font-serif font-bold text-2xl text-white tracking-[-0.02em] text-balance">
-                Gestión de Inventario y Alertas
+                Control de Stock: Insumos y Productos
               </h2>
             </div>
             <p className="text-xs text-[rgba(240,230,211,0.72)] mt-1">
-              Control total de insumos, costos de reposición, umbrales de stock mínimo y registro de entradas y salidas.
+              Seguimiento de ingredientes con umbrales mínimo/máximo, alertas de reposición y disponibilidad de platillos y bebidas en cocina, barra y carta.
             </p>
           </div>
 
@@ -717,7 +823,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
               onClick={() => setActiveSubTab('nuevo')}
               className="min-h-[42px] px-4 py-2 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] text-xs font-bold flex items-center gap-2 transition-[background-color,transform] duration-150 active:scale-[0.98] shadow-lg"
             >
-              <Plus className="w-4 h-4" /> Nuevo Insumo / Producto
+              <Plus className="w-4 h-4" /> Nuevo Insumo
             </button>
           </div>
         </div>
@@ -751,32 +857,46 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
         )}
 
         {/* Stats Row */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
           <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/60 border border-white/10">
-            <div className="text-xs text-[rgba(240,230,211,0.68)] font-semibold">Total Insumos</div>
-            <div className="text-lg font-bold font-mono text-white mt-1 tabular-nums">{inventoryList.length}</div>
+            <div className="text-xs text-[rgba(240,230,211,0.68)] font-semibold">Insumos Registrados</div>
+            <div className="text-lg font-bold font-mono text-white mt-1 tabular-nums">{stockSummary.totalIngredients}</div>
+            <div className="text-[11px] text-[rgba(240,230,211,0.62)] tabular-nums mt-0.5">
+              {stockSummary.outOfStockIngredients > 0
+                ? `${stockSummary.outOfStockIngredients} en existencia 0`
+                : 'Todos con existencia'}
+            </div>
           </div>
-          <div className={`p-3.5 rounded-2xl border ${lowStockItems.length > 0 ? 'bg-[#e05252]/15 border-[#e05252]/40' : 'bg-[#0a0a0b]/60 border-white/10'}`}>
+          <div className={`p-3.5 rounded-2xl border ${stockSummary.lowStockIngredients > 0 ? 'bg-[#e05252]/15 border-[#e05252]/40' : 'bg-[#0a0a0b]/60 border-white/10'}`}>
             <div className="text-xs text-[rgba(240,230,211,0.68)] font-semibold flex items-center gap-1.5">
-              {lowStockItems.length > 0 && (
+              {stockSummary.lowStockIngredients > 0 && (
                 <AlertTriangle className="w-3.5 h-3.5 text-[#e05252] shrink-0" aria-hidden="true" />
               )}
               <span>Alertas Stock Bajo</span>
             </div>
-            <div className={`text-lg font-bold font-mono mt-1 tabular-nums ${lowStockItems.length > 0 ? 'text-[#e05252]' : 'text-[#25d366]'}`}>
-              {lowStockItems.length}
+            <div className={`text-lg font-bold font-mono mt-1 tabular-nums ${stockSummary.lowStockIngredients > 0 ? 'text-[#e05252]' : 'text-[#25d366]'}`}>
+              {stockSummary.lowStockIngredients}
+            </div>
+            <div className="text-[11px] text-[rgba(240,230,211,0.62)] mt-0.5">
+              {stockSummary.lowStockIngredients > 0 ? 'Requieren compra / reposición' : 'Niveles sobre mínimo'}
+            </div>
+          </div>
+          <div className={`p-3.5 rounded-2xl border ${stockSummary.soldOutProducts > 0 ? 'bg-[#e5a43b]/12 border-[#e5a43b]/40' : 'bg-[#0a0a0b]/60 border-white/10'}`}>
+            <div className="text-xs text-[rgba(240,230,211,0.68)] font-semibold">Productos Agotados (Carta)</div>
+            <div className={`text-lg font-bold font-mono mt-1 tabular-nums ${stockSummary.soldOutProducts > 0 ? 'text-[#e8d090]' : 'text-[#25d366]'}`}>
+              {stockSummary.soldOutProducts} <span className="text-xs font-normal text-[rgba(240,230,211,0.6)]">/ {stockSummary.totalProducts}</span>
+            </div>
+            <div className="text-[11px] text-[rgba(240,230,211,0.62)] tabular-nums mt-0.5">
+              Cocina {stockSummary.cocinaSoldOut} · Barra {stockSummary.barraSoldOut}
             </div>
           </div>
           <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/60 border border-white/10">
-            <div className="text-xs text-[rgba(240,230,211,0.68)] font-semibold">Valor Total Inventario</div>
+            <div className="text-xs text-[rgba(240,230,211,0.68)] font-semibold">Valor en Insumos</div>
             <div className="text-lg font-bold font-mono text-[#e8d090] mt-1 tabular-nums">
-              {formatMoney(inventoryList.reduce((sum, i) => sum + i.stock * i.costo * 100, 0))}
+              {formatMoney(stockSummary.totalInventoryValueCents)}
             </div>
-          </div>
-          <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/60 border border-white/10">
-            <div className="text-xs text-[rgba(240,230,211,0.68)] font-semibold">Movimientos Registrados</div>
-            <div className="text-lg font-bold font-mono text-white mt-1 tabular-nums">
-              {(state.inventoryMovements || []).length}
+            <div className="text-[11px] text-[rgba(240,230,211,0.62)] tabular-nums mt-0.5">
+              {(state.inventoryMovements || []).length} movimientos registrados
             </div>
           </div>
         </div>
@@ -785,10 +905,11 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
         <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 overflow-x-auto">
           {(
             [
-              { id: 'insumos', label: 'Catálogo de Insumos', count: inventoryList.length },
-              { id: 'alertas', label: `Alertas de Stock (${lowStockItems.length})`, count: lowStockItems.length },
+              { id: 'insumos', label: `Insumos (${stockSummary.totalIngredients})` },
+              { id: 'productos', label: `Productos de Carta (${stockSummary.totalProducts})` },
+              { id: 'alertas', label: `Alertas (${stockSummary.lowStockIngredients + stockSummary.soldOutProducts})` },
               { id: 'nuevo', label: 'Registrar Insumo' },
-              { id: 'historial', label: 'Historial de Movimientos' },
+              { id: 'historial', label: 'Historial' },
             ] as const
           ).map((tab) => (
             <button
@@ -881,6 +1002,8 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
               <tbody className="divide-y divide-white/10">
                 {(activeSubTab === 'alertas' ? lowStockItems : filteredItems).map((item) => {
                   const isLow = item.minStock > 0 && item.stock <= item.minStock;
+                  const level = classifyIngredientLevel(item);
+                  const fillPct = Math.round(computeInventoryFillRatio(item) * 100);
                   const reorderQty = isLow ? computeSuggestedReorderQty(item) : 0;
                   return (
                     <tr key={item.clave} className={`hover:bg-white/[0.03] transition-colors ${isLow ? 'bg-[#e05252]/10' : ''}`}>
@@ -899,9 +1022,25 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                       <td className="py-3.5 text-[rgba(240,230,211,0.72)]">{item.categoria}</td>
                       <td className="py-3.5 font-mono tabular-nums text-[#e8d090]">${item.costo.toFixed(2)}</td>
                       <td className="py-3.5 font-mono tabular-nums font-bold">
-                        <span className={`px-2.5 py-1 rounded-xl ${isLow ? 'bg-[#e05252]/20 text-[#e05252] border border-[#e05252]/40' : 'bg-[#25d366]/15 text-[#25d366]'}`}>
-                          {item.stock} {item.unidad}
-                        </span>
+                        <div className="space-y-1.5 min-w-[110px]">
+                          <span className={`inline-block px-2.5 py-1 rounded-xl ${isLow || level === 'critical' ? 'bg-[#e05252]/20 text-[#e05252] border border-[#e05252]/40' : 'bg-[#25d366]/15 text-[#25d366]'}`}>
+                            {item.stock} {item.unidad}
+                          </span>
+                          <div className="h-1.5 w-24 rounded-full bg-white/10 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                level === 'critical'
+                                  ? 'bg-[#e05252]'
+                                  : level === 'low'
+                                  ? 'bg-[#e5a43b]'
+                                  : level === 'healthy'
+                                  ? 'bg-[#25d366]'
+                                  : 'bg-[#9da5b4]'
+                              }`}
+                              style={{ width: `${Math.max(4, fillPct)}%` }}
+                            />
+                          </div>
+                        </div>
                       </td>
                       <td className="py-3.5 font-mono tabular-nums text-[rgba(240,230,211,0.72)]">
                         <div>
@@ -973,8 +1112,275 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
                     </tr>
                   );
                 })}
+                {(activeSubTab === 'alertas' ? lowStockItems : filteredItems).length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-[rgba(240,230,211,0.65)]">
+                      {activeSubTab === 'alertas'
+                        ? 'Sin insumos en nivel bajo o crítico.'
+                        : 'No hay insumos que coincidan con los filtros.'}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
+          </div>
+
+          {activeSubTab === 'alertas' && (
+            <div className="p-4 ios-glass-card space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-serif font-bold text-base text-white">
+                    Productos de Carta Agotados ({soldOutCatalogProducts.length})
+                  </h3>
+                  <p className="text-xs text-[rgba(240,230,211,0.68)]">
+                    Platillos y bebidas marcados como agotados en POS y menú digital.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('productos')}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-[#e8d090]"
+                >
+                  Ver todos los productos
+                </button>
+              </div>
+              {soldOutCatalogProducts.length === 0 ? (
+                <div className="py-6 text-center text-xs text-[#25d366]">
+                  Todos los productos activos de cocina y barra están disponibles.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {soldOutCatalogProducts.map((prod) => (
+                    <div
+                      key={prod.key}
+                      className="p-3 rounded-2xl bg-[#e05252]/10 border border-[#e05252]/35 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 flex items-center gap-2.5">
+                        <span className="text-xl shrink-0">{prod.emoji || '🍽️'}</span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">{prod.name}</div>
+                          <div className="text-[11px] text-[rgba(240,230,211,0.68)]">
+                            {prod.category} · {(prod.station || 'cocina').toUpperCase()}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!canEditInventoryMeta || updatingProductKey === prod.key}
+                        onClick={() => void handleUpdateProductStockFlags(prod, { soldOut: false })}
+                        className="min-h-[36px] px-3 py-1 rounded-xl bg-[#25d366] hover:bg-[#20b858] text-black text-xs font-bold shrink-0 disabled:opacity-50"
+                      >
+                        Reactivar
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SUBTAB 2B: PRODUCTOS DE CARTA (ALIMENTOS Y BEBIDAS) */}
+      {activeSubTab === 'productos' && (
+        <div className="space-y-4">
+          <div className="p-4 ios-glass-card space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="relative w-full lg:w-80">
+                <input
+                  type="text"
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                  aria-label="Buscar producto de carta por nombre, categoría o clave"
+                  placeholder="Buscar platillo o bebida..."
+                  className="w-full min-h-[44px] pl-10 pr-9 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.52)] focus:outline-none focus:border-[#c8a84b]"
+                />
+                <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-[rgba(240,230,211,0.68)]" />
+                {productSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setProductSearch('')}
+                    aria-label="Limpiar búsqueda de productos"
+                    className="absolute right-2 top-2 w-7 h-7 rounded-xl flex items-center justify-center text-[rgba(240,230,211,0.68)] hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 p-1 rounded-2xl bg-[#0a0a0b]/70 border border-white/10">
+                  {(
+                    [
+                      { id: 'todas', label: 'Todas' },
+                      { id: 'cocina', label: 'Cocina' },
+                      { id: 'barra', label: 'Barra' },
+                    ] as const
+                  ).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setProductStationFilter(st.id)}
+                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                        productStationFilter === st.id
+                          ? 'bg-[#c8a84b] text-[#0a0a0b]'
+                          : 'text-[rgba(240,230,211,0.72)] hover:text-white'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1 p-1 rounded-2xl bg-[#0a0a0b]/70 border border-white/10">
+                  {(
+                    [
+                      { id: 'all', label: `Todos (${stockSummary.totalProducts})` },
+                      { id: 'available', label: `Disponibles (${stockSummary.availableProducts})` },
+                      { id: 'soldOut', label: `Agotados (${stockSummary.soldOutProducts})` },
+                      { id: 'disabled', label: `Ocultos (${stockSummary.disabledProducts})` },
+                    ] as const
+                  ).map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setProductModeFilter(mode.id)}
+                      className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
+                        productModeFilter === mode.id
+                          ? mode.id === 'soldOut'
+                            ? 'bg-[#e05252] text-white'
+                            : 'bg-white/15 text-white'
+                          : 'text-[rgba(240,230,211,0.72)] hover:text-white'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {productCategories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setProductCatFilter(cat)}
+                  className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors ${
+                    productCatFilter === cat
+                      ? 'bg-[#c8a84b]/20 border-[#c8a84b] text-[#e8d090]'
+                      : 'bg-white/[0.04] border-white/10 text-[rgba(240,230,211,0.7)] hover:text-white'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="p-4 ios-glass-card">
+            {!canEditInventoryMeta && (
+              <div className="mb-3 px-3.5 py-2.5 rounded-2xl bg-[#c8a84b]/10 border border-[#c8a84b]/30 text-xs text-[#e8d090]">
+                Modo lectura: solo el rol Administrador puede cambiar disponibilidad de productos del catálogo.
+              </div>
+            )}
+
+            {filteredCatalogProducts.length === 0 ? (
+              <div className="py-12 text-center text-xs text-[rgba(240,230,211,0.68)]">
+                No se encontraron productos con los filtros seleccionados.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                {filteredCatalogProducts.map((prod) => {
+                  const isSoldOut = Boolean(prod.soldOut);
+                  const isEnabled = Boolean(prod.saleEnabled);
+                  const isBusy = updatingProductKey === prod.key;
+                  const station = prod.station === 'barra' ? 'barra' : 'cocina';
+
+                  return (
+                    <div
+                      key={prod.key}
+                      className={`p-3.5 rounded-2xl border flex flex-col justify-between gap-3 transition-colors ${
+                        isSoldOut
+                          ? 'bg-[#e05252]/10 border-[#e05252]/40'
+                          : !isEnabled
+                          ? 'bg-white/[0.03] border-white/10 opacity-75'
+                          : 'bg-[#0a0a0b]/60 border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <span className="text-2xl select-none shrink-0">{prod.emoji || '🍽️'}</span>
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-white truncate">{prod.name}</div>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[rgba(240,230,211,0.68)] mt-0.5">
+                              <span>{prod.category}</span>
+                              <span>·</span>
+                              <span className={`inline-flex items-center gap-1 font-semibold uppercase ${station === 'barra' ? 'text-[#60a5fa]' : 'text-[#e5a43b]'}`}>
+                                {station === 'barra' ? <Wine className="w-3 h-3" /> : <Flame className="w-3 h-3" />}
+                                {station}
+                              </span>
+                              <span>·</span>
+                              <span className="font-mono text-[#e8d090] tabular-nums">
+                                {formatMoney(prod.priceCents)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <span
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-bold uppercase shrink-0 ${
+                            isSoldOut
+                              ? 'bg-[#e05252] text-white'
+                              : !isEnabled
+                              ? 'bg-white/10 text-[#9da5b4]'
+                              : 'bg-[#25d366]/18 text-[#25d366]'
+                          }`}
+                        >
+                          {isSoldOut ? 'Agotado' : !isEnabled ? 'Oculto' : 'Disponible'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isBusy || !canEditInventoryMeta}
+                          onClick={() => void handleUpdateProductStockFlags(prod, { soldOut: !isSoldOut })}
+                          className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 ${
+                            isSoldOut
+                              ? 'bg-[#25d366] hover:bg-[#20b858] text-black'
+                              : 'bg-[#e05252]/18 hover:bg-[#e05252]/30 text-[#ff8a8a] border border-[#e05252]/40'
+                          }`}
+                        >
+                          {isBusy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : isSoldOut ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" /> Disponible
+                            </>
+                          ) : (
+                            <>
+                              <Ban className="w-3.5 h-3.5" /> Marcar Agotado
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isBusy || !canEditInventoryMeta}
+                          onClick={() => void handleUpdateProductStockFlags(prod, { saleEnabled: !isEnabled })}
+                          title={isEnabled ? 'Ocultar del comandero y carta' : 'Mostrar en comandero y carta'}
+                          aria-label={isEnabled ? `Ocultar ${prod.name}` : `Mostrar ${prod.name}`}
+                          className="min-h-[40px] min-w-[40px] px-2.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/15 text-white inline-flex items-center justify-center gap-1 text-xs font-semibold disabled:opacity-50"
+                        >
+                          {isEnabled ? <Eye className="w-3.5 h-3.5 text-[#25d366]" /> : <EyeOff className="w-3.5 h-3.5 text-[#9da5b4]" />}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}

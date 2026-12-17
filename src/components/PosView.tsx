@@ -341,6 +341,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const [isDeviceModalOpen, setIsDeviceModalOpen] = useState<boolean>(false);
   const [isPushModalOpen, setIsPushModalOpen] = useState<boolean>(false);
   const [isNavDrawerOpen, setIsNavDrawerOpen] = useState<boolean>(false);
+  const [isKdsFullscreen, setIsKdsFullscreen] = useState<boolean>(false);
   const [showQuickStockModal, setShowQuickStockModal] = useState<boolean>(false);
   const soldOutCount = useMemo(() => (state.products || []).filter((p) => p.soldOut).length, [state.products]);
   const pendingNotificationOrderRef = useRef<{
@@ -416,16 +417,24 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       setKitchenStation('cocina');
       setPosStationFilter('cocina');
       setView('kitchen');
+      setIsKdsFullscreen(true);
     } else if (rawStation === 'barra') {
       setKitchenStation('barra');
       setPosStationFilter('barra');
       setView('kitchen');
+      setIsKdsFullscreen(true);
     } else if (rawStation === 'comandero') {
       setView('pos');
     } else if (rawStation === 'caja') {
       setView('cash');
     }
   }, []);
+
+  useEffect(() => {
+    if (view !== 'kitchen' && isKdsFullscreen) {
+      setIsKdsFullscreen(false);
+    }
+  }, [view, isKdsFullscreen]);
 
   const firebaseUserUid = firebaseUser?.uid || null;
   const firebaseUserRef = React.useRef<User | null>(firebaseUser);
@@ -640,7 +649,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     return () => {
       active = false;
     };
-  }, [view, firebaseUser, workspaceAuthorized, cloudBooting]);
+  }, [view, firebaseUser, workspaceAuthorized, posAccessAllowed, cloudBooting]);
 
   // Subscribe to sales within the active/recent shift window across midnight boundaries
   useEffect(() => {
@@ -2193,10 +2202,13 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     );
   }
 
+  const kdsDisplayFullscreen = view === 'kitchen' && isKdsFullscreen;
+
   return (
     <div className="pos-app">
       {/* Sidebar Desktop */}
-      <aside className="pos-sidebar">
+      {!kdsDisplayFullscreen && (
+        <aside className="pos-sidebar">
         <div>
           <div className="pos-brand">
             <BarbachuLogo className="w-10 h-auto drop-shadow-[0_0_12px_rgba(200,168,75,0.3)]" />
@@ -2275,7 +2287,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 className={`pos-nav-btn ${view === 'inventory' ? 'active' : ''}`}
                 onClick={() => setView('inventory')}
               >
-                <Package className="w-4 h-4 shrink-0" /> Control de Inventario
+                <Package className="w-4 h-4 shrink-0" /> Stock e Inventario
                 {lowStockItems.length > 0 && (
                   <span className="ml-auto px-2 py-0.5 rounded-full text-xs bg-[#e05252] text-white font-bold tabular-nums" title={`${lowStockItems.length} insumos con stock bajo`}>
                     {lowStockItems.length}
@@ -2375,13 +2387,15 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               <LogOut className="w-3 h-3" /> Salir
             </button>
           </div>
-        </div>
-      </aside>
+          </div>
+        </aside>
+      )}
 
       {/* Main Content Area */}
       <main className="pos-main">
         {/* Top Operational Bar */}
-        <header className="pos-topbar">
+        {!kdsDisplayFullscreen && (
+          <header className="pos-topbar">
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
@@ -2406,7 +2420,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   : view === 'history'
                   ? 'Historial de Pedidos'
                   : view === 'inventory'
-                  ? 'Inventario de Insumos'
+                  ? 'Stock de Insumos y Productos'
                   : view === 'reports'
                   ? 'Reportes de Ventas'
                   : 'Administración'}
@@ -2464,6 +2478,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             </button>
           </div>
         </header>
+        )}
 
         {/* View Switcher Container */}
         <div className="pos-content">
@@ -3511,6 +3526,12 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 soundEnabled={pushPrefs.enabled && pushPrefs.soundEnabled}
                 onToggleSound={togglePushSound}
                 onTestSound={playPushTestSound}
+                isFullscreen={isKdsFullscreen}
+                onToggleFullscreen={() => setIsKdsFullscreen((prev) => !prev)}
+                onExitKds={() => {
+                  setIsKdsFullscreen(false);
+                  setView(canViewPos ? 'pos' : 'dashboard');
+                }}
               />
             </Suspense>
           )}
@@ -3564,6 +3585,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 setState={setState}
                 firebaseUser={firebaseUser}
                 authorizedEmails={authorizedEmails}
+                workspaceOwnerUid={workspaceOwnerUid}
                 notify={notify}
                 isFirebaseAdmin={isFirebaseAdmin}
               />
@@ -3599,56 +3621,58 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       </main>
 
       {/* Role-Filtered Mobile Bottom Navigation Bar */}
-      <nav className="pos-mobile-bar flex items-center justify-around">
-        <button
-          type="button"
-          className={`pos-mobile-btn flex-1 ${view === 'dashboard' ? 'active' : ''}`}
-          onClick={() => setView('dashboard')}
-        >
-          <LayoutDashboard className="w-4 h-4" />
-          <span>Resumen</span>
-        </button>
-        {canViewPos && (
+      {!kdsDisplayFullscreen && (
+        <nav className="pos-mobile-bar flex items-center justify-around">
           <button
             type="button"
-            className={`pos-mobile-btn flex-1 ${view === 'pos' ? 'active' : ''}`}
-            onClick={() => setView('pos')}
+            className={`pos-mobile-btn flex-1 ${view === 'dashboard' ? 'active' : ''}`}
+            onClick={() => setView('dashboard')}
           >
-            <Receipt className="w-4 h-4" />
-            <span>Comanda</span>
+            <LayoutDashboard className="w-4 h-4" />
+            <span>Resumen</span>
           </button>
-        )}
-        {canViewTables && (
-          <button
-            type="button"
-            className={`pos-mobile-btn flex-1 ${view === 'tables' ? 'active' : ''}`}
-            onClick={() => setView('tables')}
-          >
-            <UtensilsCrossed className="w-4 h-4" />
-            <span>Mesas</span>
-          </button>
-        )}
-        {canViewKitchen && (
-          <button
-            type="button"
-            className={`pos-mobile-btn flex-1 ${view === 'kitchen' ? 'active' : ''}`}
-            onClick={() => setView('kitchen')}
-          >
-            <ChefHat className="w-4 h-4" />
-            <span>Cocina</span>
-          </button>
-        )}
-        {canViewCash && (
-          <button
-            type="button"
-            className={`pos-mobile-btn flex-1 ${view === 'cash' ? 'active' : ''}`}
-            onClick={() => setView('cash')}
-          >
-            <DollarSign className="w-4 h-4" />
-            <span>Caja</span>
-          </button>
-        )}
-      </nav>
+          {canViewPos && (
+            <button
+              type="button"
+              className={`pos-mobile-btn flex-1 ${view === 'pos' ? 'active' : ''}`}
+              onClick={() => setView('pos')}
+            >
+              <Receipt className="w-4 h-4" />
+              <span>Comanda</span>
+            </button>
+          )}
+          {canViewTables && (
+            <button
+              type="button"
+              className={`pos-mobile-btn flex-1 ${view === 'tables' ? 'active' : ''}`}
+              onClick={() => setView('tables')}
+            >
+              <UtensilsCrossed className="w-4 h-4" />
+              <span>Mesas</span>
+            </button>
+          )}
+          {canViewKitchen && (
+            <button
+              type="button"
+              className={`pos-mobile-btn flex-1 ${view === 'kitchen' ? 'active' : ''}`}
+              onClick={() => setView('kitchen')}
+            >
+              <ChefHat className="w-4 h-4" />
+              <span>Cocina</span>
+            </button>
+          )}
+          {canViewCash && (
+            <button
+              type="button"
+              className={`pos-mobile-btn flex-1 ${view === 'cash' ? 'active' : ''}`}
+              onClick={() => setView('cash')}
+            >
+              <DollarSign className="w-4 h-4" />
+              <span>Caja</span>
+            </button>
+          )}
+        </nav>
+      )}
 
       {/* Printable Receipt Modal (Sale Ticket) */}
       <AnimatePresence>
@@ -4452,7 +4476,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     { id: 'kitchen', label: 'Cocina & Barra KDS', icon: Flame, badge: openOrders.length, show: canViewKitchen },
                     { id: 'cash', label: 'Caja & Cobros', icon: DollarSign, show: canViewCash },
                     { id: 'history', label: 'Historial de Pedidos', icon: History, show: canViewHistory },
-                    { id: 'inventory', label: 'Control de Inventario', icon: Package, badge: lowStockItems.length, show: canViewInventory },
+                    { id: 'inventory', label: 'Stock e Inventario', icon: Package, badge: lowStockItems.length, show: canViewInventory },
                     { id: 'reports', label: 'Reportes de Venta', icon: BarChart3, show: canViewReports },
                     {
                       id: 'admin',

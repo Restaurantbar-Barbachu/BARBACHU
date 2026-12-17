@@ -110,7 +110,7 @@ export interface PaginatedResult<T> {
 export function sanitizeFirestoreId(raw: string, fallbackPrefix = 'doc'): string {
   const cleaned = String(raw || '')
     .trim()
-    .replace(/[^a-zA-Z0-9_\-]/g, '-')
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 128);
@@ -1294,7 +1294,6 @@ export function subscribePublicMenuProducts(
   );
   return onSnapshot(
     q,
-    { includeMetadataChanges: true },
     (snap) => {
       if (snap.empty && snap.metadata.fromCache) return;
       onProducts(snap.docs.map(mapProductDoc));
@@ -1326,7 +1325,6 @@ export function subscribePublicMenuSections(
   const q = query(collection(db, 'menu_sections'), where('active', '==', true), limit(50));
   return onSnapshot(
     q,
-    { includeMetadataChanges: true },
     (snap) => {
       if (snap.empty && snap.metadata.fromCache) return;
       const mapped = snap.docs.map(mapMenuSectionDoc).sort((a, b) => a.sortOrder - b.sortOrder);
@@ -1340,7 +1338,8 @@ export function subscribePublicMenuSections(
 }
 
 export function subscribeAdminMenuSections(
-  onSections: (sections: MenuSectionConfig[]) => void
+  onSections: (sections: MenuSectionConfig[]) => void,
+  onError?: (err: Error) => void
 ): () => void {
   const q = query(collection(db, 'menu_sections'), limit(50));
   return onSnapshot(
@@ -1349,7 +1348,10 @@ export function subscribeAdminMenuSections(
       const mapped = snap.docs.map(mapMenuSectionDoc).sort((a, b) => a.sortOrder - b.sortOrder);
       onSections(mapped);
     },
-    () => undefined
+    (error) => {
+      console.warn('Admin menu_sections sync notice:', error.message);
+      onError?.(error instanceof Error ? error : new Error(String(error)));
+    }
   );
 }
 

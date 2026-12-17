@@ -25,14 +25,24 @@ describe('PIN format and weak PIN helpers', () => {
 });
 
 describe('PBKDF2 PIN hashing and verification', () => {
-  it('hashes with salted PBKDF2-SHA256 and verifies matching PIN', async () => {
+  it('hashes with salted PBKDF2-SHA256 (100k iterations) and verifies matching PIN', async () => {
     const h1 = await hashPin('4927');
     const h2 = await hashPin('4927');
-    assert.equal(h1.startsWith('pbkdf2_sha256$10000$'), true);
+    assert.equal(h1.startsWith('pbkdf2_sha256$100000$'), true);
     assert.notEqual(h1, h2);
     assert.equal(await verifyPinSecret('4927', h1), true);
     assert.equal(await verifyPinSecret('4928', h1), false);
     assert.equal(await verifyPinSecret('****', h1), false);
+
+    // Backward compatibility with existing 10,000-iteration hashes in Firestore
+    const saltHex = '00112233445566778899aabbccddeeff';
+    const saltBytes = Uint8Array.from(saltHex.match(/.{2}/g)!.map((h) => parseInt(h, 16)));
+    const key = await globalThis.crypto.subtle.importKey('raw', new TextEncoder().encode('4927'), 'PBKDF2', false, ['deriveBits']);
+    const bits = await globalThis.crypto.subtle.deriveBits({ name: 'PBKDF2', salt: saltBytes, iterations: 10_000, hash: 'SHA-256' }, key, 256);
+    const legacyHex = Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, '0')).join('');
+    const legacyHash = `pbkdf2_sha256$10000$${saltHex}$${legacyHex}`;
+    assert.equal(await verifyPinSecret('4927', legacyHash), true);
+    assert.equal(await verifyPinSecret('0000', legacyHash), false);
   });
 
   it('rejects masked sentinel even when legacy plaintext fallback is empty or masked', async () => {

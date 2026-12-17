@@ -1,5 +1,5 @@
 const PBKDF2_PREFIX = 'pbkdf2_sha256';
-const PBKDF2_ITERATIONS = 10000;
+const PBKDF2_ITERATIONS = 100_000;
 const PIN_REGEX = /^\d{4}$/;
 
 export function isValidFourDigitPin(pin: string): boolean {
@@ -34,14 +34,11 @@ function constantTimeEqual(a: string, b: string): boolean {
 }
 
 function randomSaltHex(byteLen = 16): string {
-  const buf = new Uint8Array(byteLen);
-  if (typeof globalThis.crypto?.getRandomValues === 'function') {
-    globalThis.crypto.getRandomValues(buf);
-  } else {
-    for (let i = 0; i < byteLen; i++) {
-      buf[i] = Math.floor(Math.random() * 256);
-    }
+  if (typeof globalThis.crypto?.getRandomValues !== 'function') {
+    throw new Error('Web Crypto API (crypto.getRandomValues) no disponible para generar salt de PIN.');
   }
+  const buf = new Uint8Array(byteLen);
+  globalThis.crypto.getRandomValues(buf);
   return bytesToHex(buf);
 }
 

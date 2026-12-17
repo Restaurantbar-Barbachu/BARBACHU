@@ -26,7 +26,7 @@ const REQUIRED_INVENTORY_KEYS = [
   'authorizedEmails',
 ] as const;
 
-const VALID_ID_REGEX = /^[a-zA-Z0-9_\-]+$/;
+const VALID_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 
 /**
  * Checks whether an existing Firestore `/inventory/{itemId}` document has schema drift

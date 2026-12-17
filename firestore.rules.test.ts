@@ -300,6 +300,41 @@ assert.ok(
   rulesText.slice(rulesText.indexOf('match /inventory_movements/{movementId}'), rulesText.indexOf('match /staff_users/{staffId}')).includes('userEmail() in incoming().authorizedEmails'),
   'inventory_movements create rule must bind userEmail() in incoming().authorizedEmails for non-admin cashiers'
 );
-
-
-
+assert.ok(
+  rulesText
+    .slice(rulesText.indexOf('function isWorkspaceRoleMember('), rulesText.indexOf('function isValidEmailList('))
+    .includes('hasPosAccess()'),
+  'isWorkspaceRoleMember must enforce server-side hasPosAccess()'
+);
+const ordersBlock = rulesText.slice(rulesText.indexOf('match /orders/{orderId}'), rulesText.indexOf('match /sales/{saleId}'));
+assert.ok(
+  !ordersBlock.includes("isWorkspaceRoleMember(['caja', 'mesero'])"),
+  'orders update must separate caja and mesero permissions instead of sharing one combined branch'
+);
+assert.ok(
+  ordersBlock.includes("isWorkspaceRoleMember(['mesero'])") &&
+    ordersBlock.includes('incoming().paid == false') &&
+    ordersBlock.includes("hasPosPerm('canApplyDiscount')") &&
+    ordersBlock.includes("hasPosPerm('canCollectPayment')"),
+  'orders update must block mesero from setting paid=true or bypassing discount/payment permissions'
+);
+const inventoryBlock = rulesText.slice(rulesText.indexOf('match /inventory/{itemId}'), rulesText.indexOf('match /inventory_movements/{movementId}'));
+assert.ok(
+  !inventoryBlock.includes("'mesero'") &&
+    !inventoryBlock.includes("'cocina'") &&
+    !inventoryBlock.includes("hasOnly(['stock', 'minStock', 'maxStock', 'updatedAt'])") &&
+    inventoryBlock.includes("hasPosPerm('canCollectPayment')") &&
+    inventoryBlock.includes("hasOnly(['stock', 'updatedAt'])"),
+  'inventory update must restrict non-admin writes to caja with canCollectPayment modifying only stock and updatedAt'
+);
+const shiftsBlock = rulesText.slice(rulesText.indexOf('match /shifts/{shiftId}'), rulesText.indexOf('match /inventory/{itemId}'));
+assert.ok(
+  shiftsBlock.includes('incoming().totalSalesCents == incoming().cashSalesCents + incoming().cardSalesCents + incoming().transferSalesCents') &&
+    shiftsBlock.includes('incoming().differenceCents == incoming().actualCashCents - incoming().expectedCashCents'),
+  'shifts update must validate sales breakdown sum and cash cut difference calculation'
+);
+const staffUsersBlock = rulesText.slice(rulesText.indexOf('match /staff_users/{staffId}'), rulesText.indexOf('match /staff_clock/{clockId}'));
+assert.ok(
+  staffUsersBlock.includes("incoming().pin == '****'") && staffUsersBlock.includes("'pinHash' in incoming()"),
+  'staff_users writes must require masked pin and hashed pinHash'
+);

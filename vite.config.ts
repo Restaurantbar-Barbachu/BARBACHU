@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import pedirHandler from './api/pedir.js';
 
 const pkgJson = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
   version?: string;
@@ -21,40 +22,7 @@ function whatsappProxyPlugin(): Plugin {
     if (!req.url || !req.url.startsWith('/api/pedir')) {
       return next();
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.setHeader('Allow', 'GET, HEAD');
-      res.statusCode = 405;
-      return res.end('Método no permitido');
-    }
-
-    const number = String(process.env.WA_NUMBER || '').replace(/\D/g, '');
-    if (number.length < 10 || number.length > 15) {
-      res.statusCode = 503;
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      return res.end('Pedidos por WhatsApp disponibles al configurar WA_NUMBER en el servidor.');
-    }
-
-    const url = new URL(req.url, 'https://barbachu.local');
-    let text = url.searchParams.get('t') || 'Hola, quiero consultar el menú de Barbachu';
-    text = text
-      .replace(/\r\n?/g, '\n')
-      .replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/g, ' ')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
-    if (text.length > 1800) {
-      const marker = '\n… (mensaje recortado por longitud; confirma el resto por WhatsApp) …\n';
-      text = text.slice(0, 1100) + marker + text.slice(-(1800 - 1100 - marker.length));
-    }
-    if (!text) text = 'Hola, quiero consultar el menú de Barbachu';
-
-    res.statusCode = 302;
-    res.setHeader('Location', `https://wa.me/${number}?text=${encodeURIComponent(text)}`);
-    res.setHeader('Cache-Control', 'no-store, private');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    return res.end();
+    return pedirHandler(req, res);
   };
 
   const attachMiddlewares = (server: {
@@ -245,7 +213,7 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 3000,
     watch: {
-      ignored: ['**/dist/**', '**/dev-dist/**', '**/android/**'],
+      ignored: ['**/dist/**', '**/dist-server/**', '**/dev-dist/**', '**/android/**'],
     },
   },
 });

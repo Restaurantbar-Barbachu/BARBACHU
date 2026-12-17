@@ -97,7 +97,7 @@ service cloud.firestore {
     }
 
     function isWorkspaceRoleMember(allowedRoles) {
-      return isAdmin() || (isWorkspaceMember() && userDocRole() in allowedRoles);
+      return isAdmin() || (hasPosAccess() && isWorkspaceMember() && userDocRole() in allowedRoles);
     }
 
     function isValidEmailList(listVal) {
@@ -573,16 +573,32 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         (
           isAdmin() ||
-          (isWorkspaceRoleMember(['caja', 'mesero']) &&
+          (isWorkspaceRoleMember(['caja']) &&
            existing().paid == false &&
            existing().status != 'closed' &&
+           (incoming().paid == false || hasPosPerm('canCollectPayment')) &&
+           (incoming().status != 'closed' || hasPosPerm('canCollectPayment') || hasPosPerm('canCancelOrders')) &&
+           (incoming().discountCents == existing().discountCents || hasPosPerm('canApplyDiscount')) &&
            incoming().diff(existing()).affectedKeys().hasOnly([
-             'items', 'note', 'status', 'paid', 'totalCents', 'discountCents', 'priority', 'service', 'location', 'table', 'waiter', 'customer', 'digitalMenuOrderId', 'updatedAt'
+             'items', 'note', 'status', 'paid', 'totalCents', 'discountCents', 'priority', 'service', 'location', 'table', 'waiter', 'customer', 'updatedAt'
+           ])) ||
+          (isWorkspaceRoleMember(['mesero']) &&
+           hasPosPerm('canTakeOrders') &&
+           existing().paid == false &&
+           existing().status != 'closed' &&
+           incoming().paid == false &&
+           (incoming().status in ['sent', 'preparing', 'ready', 'served', 'delivered'] ||
+            (incoming().status == 'closed' && hasPosPerm('canCancelOrders'))) &&
+           (incoming().discountCents == existing().discountCents || hasPosPerm('canApplyDiscount')) &&
+           incoming().diff(existing()).affectedKeys().hasOnly([
+             'items', 'note', 'status', 'totalCents', 'discountCents', 'priority', 'service', 'location', 'table', 'waiter', 'customer', 'updatedAt'
            ])) ||
           (isWorkspaceRoleMember(['cocina']) &&
            hasPosPerm('canAccessKds') &&
            existing().paid == false &&
            existing().status != 'closed' &&
+           incoming().paid == false &&
+           incoming().status in ['sent', 'preparing', 'ready', 'served'] &&
            incoming().diff(existing()).affectedKeys().hasOnly(['items', 'status', 'updatedAt']))
         );
       allow delete: if isValidId(orderId) && isAdmin();
@@ -630,7 +646,13 @@ service cloud.firestore {
           (isWorkspaceRoleMember(['caja']) &&
            existing().isOpen == true &&
            incoming().totalSalesCents >= existing().totalSalesCents &&
-           (incoming().isOpen == true || hasPosPerm('canCashShiftCut')) &&
+           incoming().totalSalesCents == incoming().cashSalesCents + incoming().cardSalesCents + incoming().transferSalesCents &&
+           (incoming().isOpen == true || (
+             hasPosPerm('canCashShiftCut') &&
+             incoming().closedAt == request.time &&
+             incoming().actualCashCents is int &&
+             incoming().differenceCents == incoming().actualCashCents - incoming().expectedCashCents
+           )) &&
            incoming().diff(existing()).affectedKeys().hasOnly([
              'cashSalesCents', 'cardSalesCents', 'transferSalesCents', 'totalSalesCents', 'expectedCashCents',
              'retirosCents', 'depositosCents',
@@ -659,8 +681,9 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         (
           isAdmin() ||
-          (isWorkspaceRoleMember(['caja', 'mesero', 'cocina']) &&
-           incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'minStock', 'maxStock', 'updatedAt']))
+          (isWorkspaceRoleMember(['caja']) &&
+           hasPosPerm('canCollectPayment') &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt']))
         );
       allow delete: if isValidId(itemId) && isAdmin();
     }
@@ -683,10 +706,16 @@ service cloud.firestore {
       allow list: if isAdmin() || (canListWorkspaceDoc() && hasPosAccess());
       allow create: if isValidId(staffId) && isAdmin() &&
         isValidStaffUser(incoming()) &&
+        incoming().pin == '****' &&
+        'pinHash' in incoming() &&
         incoming().ownerUid == request.auth.uid;
       allow update: if isValidId(staffId) && isAdmin() &&
         isValidStaffUser(incoming()) &&
-        incoming().ownerUid == existing().ownerUid;
+        incoming().ownerUid == existing().ownerUid &&
+        (
+          (incoming().pin == '****' && 'pinHash' in incoming()) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['authorizedEmails'])
+        );
       allow delete: if isValidId(staffId) && isAdmin();
     }
 

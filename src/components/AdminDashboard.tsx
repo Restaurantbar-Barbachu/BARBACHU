@@ -1195,7 +1195,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
     const current = state.permissions?.[role]?.[permKey] ?? false;
     const updatedRolePerms = {
-      ...(state.permissions?.[role] || {}),
+      ...state.permissions?.[role],
       [permKey]: !current,
     };
     const nextPermissions = {

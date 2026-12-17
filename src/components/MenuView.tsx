@@ -196,10 +196,10 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
     return map;
   }, [liveProducts]);
 
-  const menuSections = useMemo(
-    () => buildSyncedMenuSections(RESTAURANT_MENU_SECTIONS, liveProducts, cachedNuevos, liveSections),
-    [liveProducts, cachedNuevos, liveSections, catalogMetadataReady]
-  );
+  const menuSections = useMemo(() => {
+    void catalogMetadataReady;
+    return buildSyncedMenuSections(RESTAURANT_MENU_SECTIONS, liveProducts, cachedNuevos, liveSections);
+  }, [liveProducts, cachedNuevos, liveSections, catalogMetadataReady]);
 
   const filteredMenuSections = useMemo(() => {
     const hasFilter = searchQuery.trim().length > 0 || quickFilter !== 'todos';

@@ -86,7 +86,7 @@ export function getOrCreateDeviceId(): string {
   if (typeof window === 'undefined') return 'term-ssr';
   try {
     const existing = window.localStorage.getItem(DEVICE_ID_KEY);
-    if (existing && /^[a-zA-Z0-9_\-]{6,64}$/.test(existing)) {
+    if (existing && /^[a-zA-Z0-9_-]{6,64}$/.test(existing)) {
       return existing;
     }
     const rand =

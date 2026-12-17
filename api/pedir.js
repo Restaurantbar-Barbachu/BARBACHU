@@ -1,5 +1,9 @@
 // /api/pedir — redirige a WhatsApp sin exponer el número en el HTML ni en el repo.
 // El número vive en la variable de entorno WA_NUMBER (Vercel → Settings → Environment Variables).
+/**
+ * @param {{ method?: string; url?: string }} req
+ * @param {{ statusCode: number; setHeader: (name: string, value: string) => void; end: (body?: string) => void }} res
+ */
 export default function handler(req, res) {
   try {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -16,12 +20,17 @@ export default function handler(req, res) {
     }
 
     const url = new URL(req.url, 'https://barbachu.local');
-    let text = url.searchParams.get('t') || 'Hola, quiero consultar el menú de Barbachu';
-    text = text
-      .replace(/\r\n?/g, '\n')
-      .replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/g, ' ')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
+    const rawText = String(url.searchParams.get('t') || 'Hola, quiero consultar el menú de Barbachu').replace(/\r\n?/g, '\n');
+    let sanitized = '';
+    for (let i = 0; i < rawText.length; i += 1) {
+      const code = rawText.charCodeAt(i);
+      if (code === 10 || (code >= 32 && code !== 127)) {
+        sanitized += rawText[i];
+      } else {
+        sanitized += ' ';
+      }
+    }
+    let text = sanitized.replace(/\n{3,}/g, '\n\n').trim();
     if (text.length > 1800) {
       // Never cut silently: keep the start and the end (totals/delivery
       // data) and mark the omission visibly.
@@ -37,7 +46,7 @@ export default function handler(req, res) {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     res.setHeader('Referrer-Policy', 'no-referrer');
     return res.end();
-  } catch (err) {
+  } catch {
     res.statusCode = 500;
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('X-Content-Type-Options', 'nosniff');

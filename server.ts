@@ -58,6 +58,19 @@ const PORT =
 const HOST = readCliArg('--host') || process.env.HOST || '0.0.0.0';
 
 app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+  if (isProduction) {
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.googleusercontent.com https://*.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.firebase.google.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://accounts.google.com wss://*.firebaseio.com wss://firestore.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://apis.google.com; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'self';"
+    );
+  }
+  next();
+});
 app.use(express.json());
 
 // Proxy seguro de WhatsApp sin exponer el número en el código fuente
@@ -77,9 +90,25 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.join(__dirname, 'dist');
-    if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
+    const distPath = path.join(__dirname, '..', 'dist');
+    const resolvedDistPath = fs.existsSync(distPath) ? distPath : path.join(__dirname, 'dist');
+    app.use((req, res, next) => {
+      if (req.path === '/sw.js') {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        res.setHeader('Service-Worker-Allowed', '/');
+      }
+      next();
+    });
+    if (fs.existsSync(resolvedDistPath)) {
+      app.use(
+        express.static(resolvedDistPath, {
+          setHeaders: (res, filePath) => {
+            if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            }
+          },
+        })
+      );
     }
     app.get('*', (req, res) => {
       if (
@@ -88,7 +117,7 @@ async function startServer() {
       ) {
         return res.status(404).type('text/plain').send(`Asset not found: ${req.path}`);
       }
-      const indexPath = path.join(distPath, 'index.html');
+      const indexPath = path.join(resolvedDistPath, 'index.html');
       if (fs.existsSync(indexPath)) {
         return res.sendFile(indexPath);
       }

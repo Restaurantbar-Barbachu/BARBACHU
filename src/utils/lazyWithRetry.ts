@@ -95,6 +95,7 @@ export async function clearStaleSwAndCaches(): Promise<void> {
   }
 }
 
+// oxlint-disable-next-line typescript/no-explicit-any
 export function lazyWithRetry<T extends ComponentType<any>>(
   importer: () => Promise<{ default: T }>,
   moduleName: string
