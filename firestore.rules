@@ -56,6 +56,20 @@ service cloud.firestore {
       );
     }
 
+    // Caller belongs to this workspace: admin, or token email listed in
+    // /pos_config/main.authorizedEmails. Never trust authorizedEmails written
+    // inside the document being created (self-certified by its author).
+    // Missing pos_config/main or authorizedEmails denies non-admins.
+    function isAuthorizedCaller() {
+      return isVerified() && (
+        isAdmin() ||
+        (userEmail() != '' &&
+         exists(posConfigMainPath()) &&
+         get(posConfigMainPath()).data.authorizedEmails is list &&
+         userEmail() in get(posConfigMainPath()).data.authorizedEmails)
+      );
+    }
+
     function callerProfilePath() {
       return /databases/$(database)/documents/users/$(request.auth.uid);
     }
@@ -479,6 +493,8 @@ service cloud.firestore {
       allow create: if isValidId(userId) &&
         isVerified() &&
         isOwner(userId) &&
+        isAuthorizedCaller() &&
+        incoming().email == userEmail() &&
         isValidUserProfile(incoming(), userId) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
@@ -561,7 +577,7 @@ service cloud.firestore {
         hasPosPerm('canTakeOrders') &&
         isValidOrder(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
-        (isAdmin() || userEmail() in incoming().authorizedEmails) &&
+        isAuthorizedCaller() &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (isAdmin() || (incoming().paid == false && incoming().discountCents == 0));
@@ -614,7 +630,7 @@ service cloud.firestore {
         hasPosPerm('canCollectPayment') &&
         isValidSale(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
-        (isAdmin() || userEmail() in incoming().authorizedEmails) &&
+        isAuthorizedCaller() &&
         incoming().paidAt == request.time;
       allow update: if isValidId(saleId) &&
         isAdmin() &&
@@ -634,7 +650,7 @@ service cloud.firestore {
         (hasPosPerm('canCollectPayment') || hasPosPerm('canCashShiftCut')) &&
         isValidShift(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
-        (isAdmin() || userEmail() in incoming().authorizedEmails) &&
+        isAuthorizedCaller() &&
         incoming().openedAt == request.time;
       allow update: if isValidId(shiftId) &&
         hasPosAccess() &&
@@ -693,7 +709,7 @@ service cloud.firestore {
       allow get: if isValidId(movementId) && canGetWorkspaceDoc() && hasPosAccess();
       allow list: if isAdmin() || (canListWorkspaceDoc() && hasPosAccess());
       allow create: if isValidId(movementId) &&
-        (isAdmin() || (hasPosAccess() && hasPosPerm('canCollectPayment') && userEmail() in incoming().authorizedEmails)) &&
+        (isAuthorizedCaller() && (isAdmin() || (hasPosAccess() && hasPosPerm('canCollectPayment')))) &&
         isValidInventoryMovement(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().at == request.time;
@@ -727,7 +743,7 @@ service cloud.firestore {
         hasPosAccess() &&
         isValidTimeClock(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
-        (isAdmin() || userEmail() in incoming().authorizedEmails) &&
+        isAuthorizedCaller() &&
         incoming().clockIn == request.time;
       allow update: if isValidId(clockId) &&
         hasPosAccess() &&
@@ -752,7 +768,7 @@ service cloud.firestore {
         hasPosAccess() &&
         isValidAuditLog(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
-        (isAdmin() || userEmail() in incoming().authorizedEmails) &&
+        isAuthorizedCaller() &&
         incoming().at == request.time;
       allow update, delete: if false;
     }
@@ -765,7 +781,7 @@ service cloud.firestore {
         hasPosAccess() &&
         isValidTerminalSession(incoming()) &&
         incoming().ownerUid == request.auth.uid &&
-        (isAdmin() || userEmail() in incoming().authorizedEmails) &&
+        isAuthorizedCaller() &&
         incoming().lastSeenAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(terminalId) &&

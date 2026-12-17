@@ -297,8 +297,8 @@ assert.ok(
   'Non-published products and hidden menu_sections must only be readable by active POS staff (hasPosAccess())'
 );
 assert.ok(
-  rulesText.slice(rulesText.indexOf('match /inventory_movements/{movementId}'), rulesText.indexOf('match /staff_users/{staffId}')).includes('userEmail() in incoming().authorizedEmails'),
-  'inventory_movements create rule must bind userEmail() in incoming().authorizedEmails for non-admin cashiers'
+  rulesText.slice(rulesText.indexOf('match /inventory_movements/{movementId}'), rulesText.indexOf('match /staff_users/{staffId}')).includes('isAuthorizedCaller()'),
+  'inventory_movements create rule must require isAuthorizedCaller() (workspace membership via /pos_config/main), not a self-certified incoming().authorizedEmails list'
 );
 assert.ok(
   rulesText
@@ -338,3 +338,92 @@ assert.ok(
   staffUsersBlock.includes("incoming().pin == '****'") && staffUsersBlock.includes("'pinHash' in incoming()"),
   'staff_users writes must require masked pin and hashed pinHash'
 );
+
+// ---------------------------------------------------------------------------
+// C1 (2026-12-17): self-assigned role / self-certified authorizedEmails.
+// A verified outsider must not create a POS profile nor inject orders, sales,
+// shifts, audit logs, clock or terminal docs by writing their own email into
+// the new document's authorizedEmails list. Membership is checked against
+// /pos_config/main.authorizedEmails via isAuthorizedCaller().
+// ---------------------------------------------------------------------------
+export interface C1Case {
+  name: string;
+  collectionPath: string;
+  operation: 'create';
+  auth: { uid: string; email: string; email_verified: true };
+  inPosConfigAuthorizedEmails: boolean;
+  isAdmin: boolean;
+  expectedResult: 'PERMISSION_DENIED' | 'ALLOWED';
+  enforcedByGate: string;
+}
+
+const OUTSIDER = { uid: 'outsider_uid', email: 'outsider@gmail.com', email_verified: true } as const;
+const STAFF = { uid: 'caja_uid', email: 'caja@barbachu.mx', email_verified: true } as const;
+const ADMIN = { uid: 'admin_uid', email: 'admin@barbachu.example', email_verified: true } as const;
+
+export const C1_CASES: C1Case[] = [
+  { name: 'Outsider self-assigns caja profile', collectionPath: '/users/outsider_uid', operation: 'create', auth: OUTSIDER, inPosConfigAuthorizedEmails: false, isAdmin: false, expectedResult: 'PERMISSION_DENIED', enforcedByGate: 'isAuthorizedCaller() -> token email must be in /pos_config/main.authorizedEmails' },
+  { name: 'Outsider profile with spoofed email field', collectionPath: '/users/outsider_uid', operation: 'create', auth: OUTSIDER, inPosConfigAuthorizedEmails: false, isAdmin: false, expectedResult: 'PERMISSION_DENIED', enforcedByGate: 'incoming().email == userEmail()' },
+  { name: 'Outsider injects order with self-certified authorizedEmails', collectionPath: '/orders/ord_fake_1', operation: 'create', auth: OUTSIDER, inPosConfigAuthorizedEmails: false, isAdmin: false, expectedResult: 'PERMISSION_DENIED', enforcedByGate: 'orders create requires isAuthorizedCaller(), not userEmail() in incoming().authorizedEmails' },
+  { name: 'Outsider injects sale', collectionPath: '/sales/sale_fake_1', operation: 'create', auth: OUTSIDER, inPosConfigAuthorizedEmails: false, isAdmin: false, expectedResult: 'PERMISSION_DENIED', enforcedByGate: 'sales create requires isAuthorizedCaller()' },
+  { name: 'Outsider injects shift', collectionPath: '/shifts/shift_fake_1', operation: 'create', auth: OUTSIDER, inPosConfigAuthorizedEmails: false, isAdmin: false, expectedResult: 'PERMISSION_DENIED', enforcedByGate: 'shifts create requires isAuthorizedCaller()' },
+  { name: 'Outsider injects audit log', collectionPath: '/audit_logs/aud_fake_1', operation: 'create', auth: OUTSIDER, inPosConfigAuthorizedEmails: false, isAdmin: false, expectedResult: 'PERMISSION_DENIED', enforcedByGate: 'audit_logs create requires isAuthorizedCaller()' },
+  { name: 'Outsider injects staff clock record', collectionPath: '/staff_clock/clock_fake_1', operation: 'create', auth: OUTSIDER, inPosConfigAuthorizedEmails: false, isAdmin: false, expectedResult: 'PERMISSION_DENIED', enforcedByGate: 'staff_clock create requires isAuthorizedCaller()' },
+  { name: 'Authorized employee creates own profile', collectionPath: '/users/caja_uid', operation: 'create', auth: STAFF, inPosConfigAuthorizedEmails: true, isAdmin: false, expectedResult: 'ALLOWED', enforcedByGate: 'isAuthorizedCaller() passes via /pos_config/main.authorizedEmails; role != admin still applies' },
+  { name: 'Authorized caja creates order', collectionPath: '/orders/ord_1', operation: 'create', auth: STAFF, inPosConfigAuthorizedEmails: true, isAdmin: false, expectedResult: 'ALLOWED', enforcedByGate: 'isAuthorizedCaller() + hasPosAccess() + canTakeOrders unchanged' },
+  { name: 'Admin creates own profile and orders unchanged', collectionPath: '/users/admin_uid', operation: 'create', auth: ADMIN, inPosConfigAuthorizedEmails: false, isAdmin: true, expectedResult: 'ALLOWED', enforcedByGate: 'isAuthorizedCaller() includes isAdmin() (admins marker or workspace owner), even before pos_config/main exists' },
+];
+
+for (const tc of C1_CASES) {
+  assert.ok(tc.enforcedByGate.length > 0, `C1 case "${tc.name}" must map to an explicit rule gate`);
+  if (!tc.inPosConfigAuthorizedEmails && !tc.isAdmin) {
+    assert.equal(tc.expectedResult, 'PERMISSION_DENIED', `C1 case "${tc.name}": non-member non-admin must be denied`);
+  }
+}
+
+const authorizedCallerBlock = rulesText.slice(
+  rulesText.indexOf('function isAuthorizedCaller()'),
+  rulesText.indexOf('function callerProfilePath()')
+);
+assert.ok(authorizedCallerBlock.length > 0, 'Rules must define isAuthorizedCaller()');
+assert.ok(
+  authorizedCallerBlock.includes('isAdmin()') &&
+    authorizedCallerBlock.includes('exists(posConfigMainPath())') &&
+    authorizedCallerBlock.includes('get(posConfigMainPath()).data.authorizedEmails is list') &&
+    authorizedCallerBlock.includes('userEmail() in get(posConfigMainPath()).data.authorizedEmails'),
+  'isAuthorizedCaller() must pass for admins or token emails listed in /pos_config/main.authorizedEmails, denying when the doc/field is missing'
+);
+assert.ok(
+  !rulesText.includes('userEmail() in incoming().authorizedEmails'),
+  'No create rule may trust the self-certified incoming().authorizedEmails list (C1)'
+);
+
+function collectionBlock(start: string, end?: string): string {
+  const from = rulesText.indexOf(start);
+  assert.ok(from >= 0, `Rules must define ${start}`);
+  return end ? rulesText.slice(from, rulesText.indexOf(end, from)) : rulesText.slice(from);
+}
+
+const usersBlock = collectionBlock('match /users/{userId}', 'match /admins/{adminUid}');
+assert.ok(
+  usersBlock.includes('isAuthorizedCaller()') &&
+    usersBlock.includes('incoming().email == userEmail()') &&
+    usersBlock.includes("incoming().role != 'admin'"),
+  'users create must require isAuthorizedCaller(), bind profile email to the token email, and keep role != admin for non-admins'
+);
+
+const c1CreateBlocks: Array<[string, string, string | undefined]> = [
+  ['orders', 'match /orders/{orderId}', 'match /sales/{saleId}'],
+  ['sales', 'match /sales/{saleId}', 'match /shifts/{shiftId}'],
+  ['shifts', 'match /shifts/{shiftId}', 'match /inventory/{itemId}'],
+  ['inventory_movements', 'match /inventory_movements/{movementId}', 'match /staff_users/{staffId}'],
+  ['staff_clock', 'match /staff_clock/{clockId}', 'match /audit_logs/{auditId}'],
+  ['audit_logs', 'match /audit_logs/{auditId}', 'match /pos_terminals/{terminalId}'],
+  ['pos_terminals', 'match /pos_terminals/{terminalId}', 'match /digital_menu_orders/{orderId}'],
+];
+for (const [name, start, end] of c1CreateBlocks) {
+  assert.ok(
+    collectionBlock(start, end).includes('isAuthorizedCaller()'),
+    `${name} create must require isAuthorizedCaller() so outsiders cannot inject documents (C1)`
+  );
+}
