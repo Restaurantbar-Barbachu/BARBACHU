@@ -23,6 +23,7 @@ import {
 import { BarbachuLogo } from './BarbachuLogo';
 import { ProductModifiers } from './ProductModifiers';
 import { testConnection } from '../lib/firebase';
+import { IS_DEMO_MODE } from '../lib/demoMode';
 import {
   subscribePublicMenuProducts,
   subscribePublicMenuSections,
@@ -34,6 +35,7 @@ import { useDialogA11y } from '../hooks/useDialogA11y';
 import { setActiveOrderDraftState } from '../utils/swUpdate';
 import {
   buildSyncedMenuSections,
+  buildWhatsAppCartOrderMessage,
   buildWhatsAppCartOrderUrl,
   buildWhatsAppOrderUrl,
   calculateDeliveryEstimateRange,
@@ -105,7 +107,10 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
 
   const [liveProducts, setLiveProducts] = useState<SoftProduct[]>([]);
   const [liveSections, setLiveSections] = useState<MenuSectionConfig[]>([]);
-  const [cachedNuevos, setCachedNuevos] = useState<MenuItemData[]>(() => loadCachedNuevos());
+  const [cachedNuevos, setCachedNuevos] = useState<MenuItemData[]>(() =>
+    IS_DEMO_MODE ? [] : loadCachedNuevos()
+  );
+  const [demoWhatsAppMessage, setDemoWhatsAppMessage] = useState<string | null>(null);
 
   const [cartEntries, setCartEntries] = useState<MenuCartEntry[]>([]);
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
@@ -147,6 +152,8 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
   }, []);
 
   useEffect(() => {
+    // Modo pruebas/diseño: menú estático local, sin suscripciones a Firestore.
+    if (IS_DEMO_MODE) return;
     void testConnection();
     const unsubProducts = subscribePublicMenuProducts((products) => {
       setLiveProducts(products);
@@ -434,6 +441,25 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
     }
 
     setSubmitError(null);
+    if (IS_DEMO_MODE) {
+      // WhatsApp simulado: mostrar el mensaje, nunca abrir wa.me real.
+      setDemoWhatsAppMessage(
+        buildWhatsAppCartOrderMessage({
+          items: cartEntries.map((entry) => ({
+            name: entry.item.name,
+            qty: entry.qty,
+            unitPriceCents: entry.basePriceCents + entry.extraCents,
+            modifiers: entry.modifiers,
+            note: entry.note,
+          })),
+          customerName,
+          customerPhone,
+          address: deliveryAddress,
+          generalNote: orderNote,
+        })
+      );
+      return;
+    }
     const targetUrl =
       whatsappOrderPreviewUrl ||
       buildWhatsAppCartOrderUrl({
@@ -1239,7 +1265,17 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
           </button>
         )}
         <a
-          href={getWhatsAppInquiryUrl()}
+          href={IS_DEMO_MODE ? '#' : getWhatsAppInquiryUrl()}
+          onClick={
+            IS_DEMO_MODE
+              ? (e) => {
+                  e.preventDefault();
+                  setDemoWhatsAppMessage(
+                    'Hola, quiero hacer un pedido a domicilio en Barbachu.'
+                  );
+                }
+              : undefined
+          }
           target="_blank"
           rel="noopener noreferrer nofollow"
           aria-label="Consultar por WhatsApp"
@@ -1477,6 +1513,37 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
           </AnimatePresence>,
           document.body
         )}
+
+      {/* WhatsApp simulado (solo build de pruebas/diseño) */}
+      {IS_DEMO_MODE && demoWhatsAppMessage !== null && (
+        <div
+          className="fixed inset-0 z-[130] ios-scrim flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setDemoWhatsAppMessage(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="demo-whatsapp-title"
+        >
+          <div
+            className="w-full sm:max-w-md ios-glass-modal rounded-b-none sm:rounded-[28px] p-5 text-left space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="demo-whatsapp-title" className="font-serif font-bold text-lg text-[#f0e6d3]">
+              WhatsApp (simulado)
+            </h2>
+            <p className="text-xs font-bold text-[#e8d090]">PRUEBA — no se envió</p>
+            <pre className="whitespace-pre-wrap break-words text-xs text-[rgba(240,230,211,0.85)] bg-black/30 border border-white/10 rounded-2xl p-3 max-h-[50dvh] overflow-y-auto">
+              {demoWhatsAppMessage}
+            </pre>
+            <button
+              type="button"
+              onClick={() => setDemoWhatsAppMessage(null)}
+              className="w-full min-h-[44px] rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-xs"
+            >
+              Cerrar
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

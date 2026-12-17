@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
+    "dev:demo": "vite --mode demo --port 3000",
+    "build:demo": "tsc && vite build --mode demo",
+    "verify:demo-isolation": "node scripts/verify-demo-isolation.mjs dist",
     "build": "tsc && vite build && tsc -p tsconfig.server.json",
     "start": "NODE_ENV=production node dist-server/server.js",
     "preview": "vite preview --port 3000",

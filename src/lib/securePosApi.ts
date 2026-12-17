@@ -15,6 +15,7 @@ import {
   type QueuedOrderPayload,
 } from './offlineOrderQueue';
 import type { AuditLogEntry, Order } from '../types';
+import { IS_DEMO_MODE } from './demoMode';
 
 export type SecurePosStatus = 'idle' | 'pending' | 'confirmed' | 'queued' | 'error';
 
@@ -252,6 +253,26 @@ async function runSecureTransaction<T>(
   queueMeta?: QueueableMeta<T>
 ): Promise<SecurePosResult<T>> {
   const { firebaseUser, authorizedEmails, onStatusChange, onConfirmedToast } = options;
+
+  if (IS_DEMO_MODE) {
+    // Modo pruebas/diseño: confirmar solo en local. Nunca Firestore y nunca
+    // la cola offline (IndexedDB compartida con producción en este origen).
+    const confirmedAt = new Date().toISOString();
+    const data = queueMeta?.fallbackData as T;
+    const orderNum = resolveOrderNumber ? resolveOrderNumber(data) : queueMeta?.orderNumber;
+    const toast: OrderToastEvent = {
+      id: `demo-${operation}-${Date.now()}`,
+      variant: 'confirmed',
+      title: queueMeta ? queueMeta.summary : 'Cambio guardado (prueba)',
+      detail: 'Guardado solo en este dispositivo · datos ficticios',
+      operation,
+      orderNumber: orderNum,
+      confirmedAt,
+    };
+    onStatusChange?.(transitionSecurePosConfirmed(operation, confirmedAt, orderNum));
+    onConfirmedToast?.(toast);
+    return { status: 'confirmed', data, confirmedAt, toast };
+  }
 
   onStatusChange?.(transitionSecurePosPending(operation));
 

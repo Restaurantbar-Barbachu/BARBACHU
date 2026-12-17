@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -81,9 +82,30 @@ function whatsappProxyPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  // Fuera del build demo, la semilla y el banner se aliasan a un stub vacío:
+  // el bundle de producción no contiene datos ficticios ni entrada libre.
+  resolve: {
+    alias:
+      mode === 'demo'
+        ? []
+        : [
+            {
+              find: /^.*\/demoSeed$/,
+              replacement: fileURLToPath(new URL('./src/lib/demoStub.ts', import.meta.url)),
+            },
+            {
+              find: /^.*\/DemoBanner$/,
+              replacement: fileURLToPath(new URL('./src/lib/demoStub.ts', import.meta.url)),
+            },
+          ],
+  },
   define: {
     __APP_SW_VERSION__: JSON.stringify(APP_SW_VERSION),
+    // Modo pruebas/diseño: solo activo con `--mode demo` (scripts dev:demo /
+    // build:demo). En producción vale "0" y el código demo sale del bundle.
+    'import.meta.env.VITE_BARBACHU_DEMO': JSON.stringify(mode === 'demo' ? '1' : '0'),
+    __BARBACHU_DEMO__: JSON.stringify(mode === 'demo'),
   },
   plugins: [
     react(),
@@ -216,4 +238,4 @@ export default defineConfig({
       ignored: ['**/dist/**', '**/dist-server/**', '**/dev-dist/**', '**/android/**'],
     },
   },
-});
+}));

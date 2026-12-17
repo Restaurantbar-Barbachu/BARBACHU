@@ -25,11 +25,21 @@ import {
   shouldPurgePersistenceOnReset,
 } from './utils/firestoreRecovery';
 import { clearStaleSwAndCaches, isDynamicImportError, lazyWithRetry } from './utils/lazyWithRetry';
+import { IS_DEMO_MODE } from './lib/demoMode';
 
 const PosView = lazyWithRetry(
   () => import('./components/PosView').then((m) => ({ default: m.PosView })),
   'PosView'
 );
+
+// Banner de la versión de pruebas/diseño: el import dinámico solo existe en
+// el build demo; en producción IS_DEMO_MODE es false y el chunk no se emite.
+const DemoBanner = IS_DEMO_MODE
+  ? lazyWithRetry(
+      () => import('./components/DemoBanner').then((m) => ({ default: m.DemoBanner })),
+      'DemoBanner'
+    )
+  : null;
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -337,7 +347,7 @@ export const App: React.FC = () => {
       firestoreConnection: getFirestoreConnectionConfig(),
     });
 
-    if (activeView === 'pos') {
+    if (activeView === 'pos' && !IS_DEMO_MODE) {
       startPosTabCoordinator();
       return () => {
         stopPosTabCoordinator();
@@ -350,6 +360,11 @@ export const App: React.FC = () => {
     <MotionConfig reducedMotion="user">
       <ErrorBoundary>
         <div className="w-full min-h-dvh flex flex-col">
+          {DemoBanner && (
+            <Suspense fallback={null}>
+              <DemoBanner />
+            </Suspense>
+          )}
           <OfflineIndicator />
           <SwUpdateBanner />
           <div className="flex-1">

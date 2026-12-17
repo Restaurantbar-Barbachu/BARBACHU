@@ -34,6 +34,7 @@ import {
   recoverFromFirestoreInternalError,
 } from './firebase';
 import { isTransientNetworkError } from './offlineOrderQueue';
+import { IS_DEMO_MODE } from './demoMode';
 import {
   extractErrorMessage,
   isFirestoreInternalAssertionError,
@@ -925,6 +926,8 @@ export function subscribePosWorkspace(
   isAdmin: boolean,
   callbacks: WorkspaceCallbacks
 ): () => void {
+  // Modo pruebas/diseño: sin suscripciones a Firestore.
+  if (IS_DEMO_MODE) return () => undefined;
   if (isFirestoreClientTerminated()) {
     return () => undefined;
   }
@@ -1287,6 +1290,8 @@ export function subscribePublicMenuProducts(
   onProducts: (products: SoftProduct[]) => void,
   onError?: (err: Error) => void
 ): () => void {
+  // Modo pruebas/diseño: sin suscripciones a Firestore.
+  if (IS_DEMO_MODE) return () => undefined;
   const q = query(
     collection(db, 'products'),
     where('saleEnabled', '==', true),
@@ -1322,6 +1327,8 @@ export function subscribePublicMenuSections(
   onSections: (sections: MenuSectionConfig[]) => void,
   onError?: (err: Error) => void
 ): () => void {
+  // Modo pruebas/diseño: sin suscripciones a Firestore.
+  if (IS_DEMO_MODE) return () => undefined;
   const q = query(collection(db, 'menu_sections'), where('active', '==', true), limit(50));
   return onSnapshot(
     q,
@@ -1341,6 +1348,8 @@ export function subscribeAdminMenuSections(
   onSections: (sections: MenuSectionConfig[]) => void,
   onError?: (err: Error) => void
 ): () => void {
+  // Modo pruebas/diseño: sin suscripciones a Firestore.
+  if (IS_DEMO_MODE) return () => undefined;
   const q = query(collection(db, 'menu_sections'), limit(50));
   return onSnapshot(
     q,
@@ -1865,6 +1874,8 @@ export function subscribeShiftSalesWindow(
   ) => void,
   onWarning?: (err: Error) => void
 ): () => void {
+  // Modo pruebas/diseño: sin suscripciones a Firestore.
+  if (IS_DEMO_MODE) return () => undefined;
   const email = (user.email || '').toLowerCase();
   const isBootstrapAdmin = Boolean(
     BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL
@@ -4523,6 +4534,8 @@ export function subscribeTerminalSessions(
   _isAdmin: boolean,
   onTerminals: (terminals: TerminalSession[]) => void
 ): () => void {
+  // Modo pruebas/diseño: sin suscripciones a Firestore.
+  if (IS_DEMO_MODE) return () => undefined;
   const email = (user.email || '').toLowerCase();
   const isBootstrapAdmin = Boolean(BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified && email === BOOTSTRAPPED_ADMIN_EMAIL);
   const colRef = collection(db, 'pos_terminals');
@@ -4599,6 +4612,8 @@ export async function deleteTerminalSession(deviceId: string): Promise<void> {
 }
 
 export function subscribeFirestoreSyncPulse(onSynced: (syncedAtMs: number) => void): () => void {
+  // Modo pruebas/diseño: sin suscripciones a Firestore.
+  if (IS_DEMO_MODE) return () => undefined;
   return onSnapshotsInSync(db, () => {
     const now = Date.now();
     markSnapshotsInSync(now);

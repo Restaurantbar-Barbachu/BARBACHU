@@ -34,6 +34,7 @@ import {
   isFirestoreInternalAssertionError,
   type FirestoreCacheMode,
 } from '../utils/firestoreRecovery';
+import { IS_DEMO_MODE } from './demoMode';
 import {
   isCompleteFirebaseConfig,
   isOfflineFirestoreProbeError,
@@ -56,6 +57,18 @@ interface FirebaseAppletConfigShape {
 
 function resolveFirebaseConfig(): FirebaseAppletConfigShape {
   let localCfg: Partial<FirebaseAppletConfigShape> = {};
+  if (IS_DEMO_MODE) {
+    // Modo pruebas/diseño: jamás leer config real ni el applet local.
+    return {
+      apiKey: 'demo-prueba-sin-valor',
+      authDomain: 'barbachu-demo-prueba.invalid',
+      projectId: 'barbachu-demo-prueba',
+      storageBucket: 'barbachu-demo-prueba.invalid',
+      messagingSenderId: '000000000000',
+      appId: '1:000000000000:web:demo-prueba',
+      firestoreDatabaseId: '(default)',
+    };
+  }
   try {
     const localModules = import.meta.glob<{ default?: Partial<FirebaseAppletConfigShape> }>(
       '../../firebase-applet-config.json',
@@ -84,7 +97,9 @@ function resolveFirebaseConfig(): FirebaseAppletConfigShape {
   });
 }
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = (getViteEnv('VITE_ADMIN_EMAIL') || '').trim().toLowerCase();
+export const BOOTSTRAPPED_ADMIN_EMAIL = IS_DEMO_MODE
+  ? ''
+  : (getViteEnv('VITE_ADMIN_EMAIL') || '').trim().toLowerCase();
 
 export function isBootstrappedAdminEmail(email?: string | null): boolean {
   return Boolean(
@@ -95,7 +110,8 @@ export function isBootstrappedAdminEmail(email?: string | null): boolean {
 }
 
 const rawFirebaseConfig = resolveFirebaseConfig();
-export const isFirebaseConfigured = isCompleteFirebaseConfig(rawFirebaseConfig);
+export const isFirebaseConfigured =
+  !IS_DEMO_MODE && isCompleteFirebaseConfig(rawFirebaseConfig);
 
 const firebaseConfig: FirebaseAppletConfigShape = isFirebaseConfigured
   ? rawFirebaseConfig
@@ -116,7 +132,9 @@ const isLocalhostBrowser =
   (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
 export const isFirebaseEmulatorActive =
-  isLocalhostBrowser && getViteEnv('VITE_USE_FIREBASE_EMULATOR') === 'true';
+  !IS_DEMO_MODE &&
+  isLocalhostBrowser &&
+  getViteEnv('VITE_USE_FIREBASE_EMULATOR') === 'true';
 
 function readPersistedCacheMode(): FirestoreCacheMode {
   if (typeof window === 'undefined') return 'persistent';

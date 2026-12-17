@@ -214,6 +214,8 @@ import {
   type SalesHistoryCoverageState,
 } from '../utils/salesWindow';
 import { setActiveOrderDraftState } from '../utils/swUpdate';
+import { IS_DEMO_MODE } from '../lib/demoMode';
+import { loadDemoPosState, loadDemoRole, persistDemoPosState } from '../data/demoSeed';
 
 export { useModifiers };
 export type { ModifierOption };
@@ -225,7 +227,7 @@ interface PosViewProps {
 
 export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [authReady, setAuthReady] = useState<boolean>(IS_DEMO_MODE);
   const [authLoading, setAuthLoading] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [workspaceAuthorized, setWorkspaceAuthorized] = useState<boolean>(true);
@@ -245,8 +247,12 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   );
   const [terminals, setTerminals] = useState<TerminalSession[]>([]);
   const [lastSyncMs, setLastSyncMs] = useState<number | null>(null);
-  const [state, setState] = useState<FullPosState>(() => loadPosState());
-  const [view, setView] = useState<PosViewRoute>('dashboard');
+  const [state, setState] = useState<FullPosState>(() =>
+    IS_DEMO_MODE ? loadDemoPosState(loadDemoRole()) : loadPosState()
+  );
+  const [view, setView] = useState<PosViewRoute>(() =>
+    IS_DEMO_MODE && loadDemoRole() === 'cocina' ? 'kitchen' : 'dashboard'
+  );
 
   // Sales pagination & window refs/state (workspace recent + active shift window + N-day history)
   const salesNextCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
@@ -327,7 +333,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const [activeToast, setActiveToast] = useState<OrderToastEvent | null>(null);
 
   // Employee PIN Auth & Session Lock State (verified against Firestore staff_users)
-  const [employeeAuthenticated, setEmployeeAuthenticated] = useState<boolean>(false);
+  const [employeeAuthenticated, setEmployeeAuthenticated] = useState<boolean>(IS_DEMO_MODE);
   const [pinPadMode, setPinPadMode] = useState<'switch' | 'admin' | 'unlock' | null>(null);
   const [isSessionLocked, setIsSessionLocked] = useState<boolean>(false);
 
@@ -377,6 +383,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
   // Firebase Auth listener + mobile redirect result resolution
   useEffect(() => {
+    // Modo pruebas/diseño: sin verificación de cuenta ni listener de Auth.
+    if (IS_DEMO_MODE) return;
     void resolveGoogleRedirectResult((msg) => setAuthError(msg)).catch(() => undefined);
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
@@ -717,8 +725,15 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
   // Keep lightweight offline cache of terminal config only
   useEffect(() => {
+    if (IS_DEMO_MODE) return;
     savePosState(latestPosStateRef.current);
   }, [state.deviceConfig, state.config]);
+
+  // Modo pruebas/diseño: persistir solo en el namespace demo de localStorage.
+  useEffect(() => {
+    if (!IS_DEMO_MODE) return;
+    persistDemoPosState(state);
+  }, [state]);
 
   const authorizedEmails = useMemo(
     () => ensureEmailList(state.authorizedEmails, firebaseUser?.email),
@@ -2043,7 +2058,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   }
 
   // Google Sign-In Gate for Production Multi-Device POS
-  if (!firebaseUser) {
+  if (!firebaseUser && !IS_DEMO_MODE) {
     return (
       <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex flex-col items-center justify-center gap-4 p-4 sm:p-6 pt-[calc(16px+env(safe-area-inset-top,0px))]">
         {secondaryInstanceBanner && (
@@ -2123,7 +2138,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             Terminal Pendiente de Autorización
           </h2>
           <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">
-            Iniciaste sesión como <strong className="text-white">{firebaseUser.email}</strong>, pero este correo aún no está autorizado en la terminal de Barbachu.
+            Iniciaste sesión como <strong className="text-white">{firebaseUser?.email}</strong>, pero este correo aún no está autorizado en la terminal de Barbachu.
           </p>
           <p className="text-xs text-[#e8d090]">
             Solicita al administrador{BOOTSTRAPPED_ADMIN_EMAIL ? (<> (<strong>{BOOTSTRAPPED_ADMIN_EMAIL}</strong>)</>) : null} agregar tu correo en <i>Administración → Gestión de Empleados</i>.
@@ -2163,7 +2178,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             Acceso al Sistema POS Restringido
           </h2>
           <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">
-            Iniciaste sesión como <strong className="text-white">{firebaseUser.email}</strong>
+            Iniciaste sesión como <strong className="text-white">{firebaseUser?.email}</strong>
             {firebaseUserRole ? (
               <>
                 {' '}con el rol registrado <strong className="text-[#e8d090] uppercase">{firebaseUserRole}</strong>
@@ -2375,9 +2390,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             </button>
           </div>
           <div className="px-2.5 py-2 rounded-2xl bg-[#16191f] border border-white/10 flex items-center justify-between gap-2 text-xs">
-            <span className="text-[#9da5b4] truncate flex items-center gap-1.5" title={firebaseUser.email || ''}>
+            <span className="text-[#9da5b4] truncate flex items-center gap-1.5" title={firebaseUser?.email || state.activeUser.email || ''}>
               <Cloud className="w-3.5 h-3.5 text-[#25d366] shrink-0" />
-              <span className="truncate">{firebaseUser.email}</span>
+              <span className="truncate">{firebaseUser?.email || state.activeUser.email}</span>
             </span>
             <button
               type="button"
@@ -4176,7 +4191,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       {/* Table Quick-Action Sheet Modal now encapsulated inside TableMap.tsx */}
 
       {/* Employee Firestore PIN Authentication Module (Gate / Switch / Lock) */}
-      {(!employeeAuthenticated || pinPadMode === 'switch' || pinPadMode === 'unlock' || isSessionLocked) && (
+      {!IS_DEMO_MODE && firebaseUser && (!employeeAuthenticated || pinPadMode === 'switch' || pinPadMode === 'unlock' || isSessionLocked) && (
         <EmployeePinAuthPanel
           users={state.users || []}
           activeUser={state.activeUser}
