@@ -3,13 +3,17 @@ import assert from 'node:assert/strict';
 import type { Order, OrderItem } from '../types';
 import {
   aggregateKdsPrepItems,
+  computeKdsBoardSlaSummary,
   countKdsOrdersByStation,
+  evaluateKdsTicketSla,
   filterKdsOrderItems,
   filterKdsOrdersByStation,
+  formatKdsChronometer,
   formatKdsElapsedTime,
   getKdsColumnForStatus,
   getKdsSlaSeverity,
   getKdsTicketElapsedMinutes,
+  getKdsTicketElapsedSeconds,
   getKdsTicketLayoutId,
   partitionKdsOrders,
 } from './kdsBoard';
@@ -132,6 +136,7 @@ test('elapsed time & SLA severity helpers classify ticket urgency accurately', (
   const now75m = Date.parse('2026-12-13T13:15:00.000Z');
 
   assert.equal(getKdsTicketElapsedMinutes(start, now5m), 5);
+  assert.equal(getKdsTicketElapsedSeconds(start, now5m), 330);
   assert.equal(getKdsTicketElapsedMinutes(start, now13m), 13);
   assert.equal(getKdsTicketElapsedMinutes(start, now75m), 75);
   assert.equal(getKdsTicketElapsedMinutes('invalid-date', now5m), 0);
@@ -140,9 +145,73 @@ test('elapsed time & SLA severity helpers classify ticket urgency accurately', (
   assert.equal(getKdsSlaSeverity(13, 'normal'), 'warning');
   assert.equal(getKdsSlaSeverity(13, 'alta'), 'critical');
   assert.equal(getKdsSlaSeverity(21, 'normal'), 'critical');
+  assert.equal(getKdsSlaSeverity(9, 'normal', 'barra'), 'critical');
+  assert.equal(getKdsSlaSeverity(9, 'normal', 'cocina'), 'normal');
   assert.equal(formatKdsElapsedTime(0), '<1 min');
   assert.equal(formatKdsElapsedTime(13), '13 min');
   assert.equal(formatKdsElapsedTime(75), '1h 15m');
+  assert.equal(formatKdsChronometer(65), '01:05');
+  assert.equal(formatKdsChronometer(3665), '1:01:05');
+});
+
+test('evaluateKdsTicketSla & computeKdsBoardSlaSummary measure cocina/barra overdue status accurately', () => {
+  const baseMs = Date.parse('2026-12-16T18:00:00.000Z');
+  const nineMinAgo = new Date(baseMs - 9 * 60_000).toISOString();
+  const twentyMinAgo = new Date(baseMs - 20 * 60_000).toISOString();
+  const twoMinAgo = new Date(baseMs - 2 * 60_000).toISOString();
+
+  const barOverdue = makeOrder(
+    'ord-bar-late',
+    1,
+    'sent',
+    [{ key: 'b1', name: 'Michelada', priceCents: 14500, qty: 1, note: '', station: 'barra', itemStatus: 'pending' }],
+    nineMinAgo,
+    'normal'
+  );
+  const cocinaPriorityOverdue = makeOrder(
+    'ord-cocina-alta-late',
+    2,
+    'preparing',
+    [{ key: 'c1', name: 'Pechuga', priceCents: 18500, qty: 1, note: '', station: 'cocina', itemStatus: 'preparing' }],
+    twentyMinAgo,
+    'alta'
+  );
+  const readyCompleted = makeOrder(
+    'ord-ready-old',
+    3,
+    'ready',
+    [{ key: 'c2', name: 'Boneles', priceCents: 13000, qty: 1, note: '', station: 'cocina', itemStatus: 'ready' }],
+    twentyMinAgo,
+    'normal'
+  );
+  const freshOrder = makeOrder(
+    'ord-fresh',
+    4,
+    'sent',
+    [{ key: 'c3', name: 'Elote', priceCents: 6500, qty: 1, note: '', station: 'cocina', itemStatus: 'pending' }],
+    twoMinAgo,
+    'normal'
+  );
+
+  const barSla = evaluateKdsTicketSla(barOverdue, 'barra', baseMs);
+  assert.equal(barSla.isOverdue, true);
+  assert.equal(barSla.overdueSeconds, 60);
+  assert.equal(barSla.severity, 'critical');
+
+  const readySla = evaluateKdsTicketSla(readyCompleted, 'cocina', baseMs);
+  assert.equal(readySla.isActiveForSla, false);
+  assert.equal(readySla.isOverdue, false);
+
+  const summary = computeKdsBoardSlaSummary(
+    [barOverdue, cocinaPriorityOverdue, readyCompleted, freshOrder],
+    'todas',
+    baseMs
+  );
+  assert.equal(summary.totalActive, 3);
+  assert.equal(summary.overdueCount, 2);
+  assert.equal(summary.cocinaOverdueCount, 1);
+  assert.equal(summary.barraOverdueCount, 1);
+  assert.deepEqual(summary.overdueOrderIds, ['ord-bar-late', 'ord-cocina-alta-late']);
 });
 
 test('aggregateKdsPrepItems totals pending and preparing dishes/drinks per station while skipping ready items', () => {

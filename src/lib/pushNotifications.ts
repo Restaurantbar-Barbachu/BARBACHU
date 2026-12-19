@@ -457,6 +457,14 @@ export function playOrderStatusChangeSound(nextStatus: OrderStatus): void {
   }
 }
 
+export function playKdsOverdueAlertSound(): void {
+  playToneSequence([
+    { freq: 1046.5, delay: 0, duration: 0.16, gain: 0.16, type: 'triangle' },
+    { freq: 880, delay: 0.18, duration: 0.16, gain: 0.16, type: 'triangle' },
+    { freq: 1174.66, delay: 0.36, duration: 0.28, gain: 0.18, type: 'triangle' },
+  ]);
+}
+
 export async function dispatchServiceWorkerNotification(
   payload: OrderPushPayload,
   options?: { messageType?: 'NEW_ORDER_ALERT' | 'TEST_PUSH_NOTIFICATION' }

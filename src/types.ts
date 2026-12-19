@@ -3,6 +3,7 @@ export type ServiceType = 'mesa' | 'barra_exterior' | 'barra_interior' | 'para_l
 export type OrderStatus = 'sent' | 'preparing' | 'ready' | 'served' | 'closed' | 'delivered';
 export type Priority = 'normal' | 'alta';
 export type PaymentMethod = 'efectivo' | 'tarjeta' | 'transferencia' | 'mixto';
+export type TipMethod = 'efectivo' | 'tarjeta' | 'transferencia';
 
 export type ItemStatus = 'pending' | 'preparing' | 'ready' | 'served';
 export type StationType = 'cocina' | 'barra';
@@ -23,6 +24,7 @@ export interface OrderItem {
   itemStatus?: ItemStatus;
   modifiers?: OrderItemModifier[];
   modificadores?: OrderItemModifier[];
+  recipeCostCents?: number;
 }
 
 export interface CustomerDelivery {
@@ -69,6 +71,9 @@ export interface Sale {
   amountCash?: number;
   amountCard?: number;
   changeGiven?: number;
+  tipCents?: number;
+  tipMethod?: TipMethod;
+  recipeCostCents?: number;
 }
 
 export interface AuditLogEntry {
@@ -96,6 +101,36 @@ export interface CashShift {
   actualCashCents?: number;
   differenceCents?: number;
   closedByUser?: string;
+  tipsCashCents?: number;
+  tipsCardCents?: number;
+  tipsTransferCents?: number;
+  totalTipsCents?: number;
+}
+
+export interface RecipeIngredient {
+  inventoryClave: number;
+  inventoryName: string;
+  qty: number;
+  unidad: string;
+  unitCostCents: number;
+}
+
+export interface ProductRecipe {
+  productKey: string;
+  productName: string;
+  yieldQty?: number;
+  ingredients: RecipeIngredient[];
+  updatedAt?: string;
+}
+
+export interface RecipeDeductionAlert {
+  clave: number;
+  descripcion: string;
+  previousStock: number;
+  newStock: number;
+  minStock: number;
+  unidad: string;
+  severity: 'low' | 'zero';
 }
 
 export interface InventoryItem {
@@ -258,6 +293,7 @@ export interface FullPosState {
   config: RestaurantConfig;
   staffClock: TimeClockRecord[];
   authorizedEmails?: string[];
+  recipes?: ProductRecipe[];
 }
 
 export interface MenuItemData {

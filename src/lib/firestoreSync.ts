@@ -45,6 +45,14 @@ import {
   resetListenerSyncMeta,
   updateListenerSyncMeta,
 } from './pendingUploads';
+import {
+  callServerClosePayment,
+  callServerSaveOrder,
+  callServerVerifyEmployeePin,
+  extractCallableErrorCode,
+  extractCallableErrorMessage,
+  isCloudFunctionsEnabled,
+} from './cloudFunctions';
 import type {
   AuditLogEntry,
   CashShift,
@@ -2195,6 +2203,10 @@ export async function fsSaveOrder(
 
   const finishUpload = beginPendingUpload(`Guardar comanda #${order.number}`);
   try {
+    if (isCloudFunctionsEnabled()) {
+      const serverRes = await callServerSaveOrder({ order, isNew: true });
+      return serverRes.orderNumber;
+    }
     const assignedNumber = await runTransaction(db, async (tx) => {
       const [ordSnap, cfgSnap] = await Promise.all([tx.get(ordRef), tx.get(cfgRef)]);
       if (ordSnap.exists()) {
@@ -2533,6 +2545,18 @@ export async function fsCloseAndPayOrder(
 
   const finishUpload = beginPendingUpload(`Cobrar comanda #${updatedOrder.number}`);
   try {
+    if (isCloudFunctionsEnabled()) {
+      const serverRes = await callServerClosePayment({
+        orderId: ordId,
+        saleId,
+        shiftId,
+        paymentMethod: sale.paymentMethod,
+        discountCents: sale.discountCents,
+        ...(typeof sale.amountCash === 'number' ? { amountCash: sale.amountCash } : {}),
+        ...(typeof sale.amountCard === 'number' ? { amountCard: sale.amountCard } : {}),
+      });
+      return { assignedReceipt: serverRes.assignedReceipt };
+    }
     const saleRef = doc(db, 'sales', saleId);
     const assignedReceipt = await runTransaction(db, async (tx) => {
       const [ordSnap, saleSnap, shiftSnap, cfgSnap] = await Promise.all([
@@ -4125,6 +4149,66 @@ export async function fsVerifyEmployeePinFromFirestore(
   }
 
   const cleanStaffId = sanitizeFirestoreId(staffId, 'usr');
+
+  if (isCloudFunctionsEnabled()) {
+    try {
+      const res = await callServerVerifyEmployeePin(cleanStaffId, cleanPin);
+      if (res.ok && res.user) {
+        return { ok: true, user: res.user };
+      }
+      return {
+        ok: false,
+        errorCode: 'INVALID_PIN',
+        error: 'PIN incorrecto. Verifica tus 4 dígitos.',
+      };
+    } catch (cfErr) {
+      const code = extractCallableErrorCode(cfErr);
+      const msg = extractCallableErrorMessage(cfErr, 'Error validando PIN en servidor.');
+      if (code === 'resource-exhausted' || code === 'permission-denied') {
+        if (msg.toLowerCase().includes('acceso-pos')) {
+          return { ok: false, errorCode: 'NO_POS_ACCESS', error: msg };
+        }
+        return { ok: false, errorCode: 'INVALID_PIN', error: msg };
+      }
+      if (code === 'not-found') {
+        return { ok: false, errorCode: 'NOT_FOUND', error: msg };
+      }
+      if (code === 'invalid-argument') {
+        return { ok: false, errorCode: 'INVALID_PIN', error: msg };
+      }
+      return { ok: false, errorCode: 'NETWORK', error: msg };
+    }
+  }
+
+  if (isCloudFunctionsEnabled()) {
+    try {
+      const res = await callServerVerifyEmployeePin(cleanStaffId, cleanPin);
+      if (res.ok && res.user) {
+        return { ok: true, user: res.user };
+      }
+      return {
+        ok: false,
+        errorCode: 'INVALID_PIN',
+        error: 'PIN incorrecto. Verifica tus 4 dígitos.',
+      };
+    } catch (cfErr) {
+      const code = extractCallableErrorCode(cfErr);
+      const msg = extractCallableErrorMessage(cfErr, 'Error validando PIN en servidor.');
+      if (code === 'resource-exhausted' || code === 'permission-denied') {
+        if (msg.toLowerCase().includes('acceso-pos')) {
+          return { ok: false, errorCode: 'NO_POS_ACCESS', error: msg };
+        }
+        return { ok: false, errorCode: 'INVALID_PIN', error: msg };
+      }
+      if (code === 'not-found') {
+        return { ok: false, errorCode: 'NOT_FOUND', error: msg };
+      }
+      if (code === 'invalid-argument') {
+        return { ok: false, errorCode: 'INVALID_PIN', error: msg };
+      }
+      return { ok: false, errorCode: 'NETWORK', error: msg };
+    }
+  }
   const staffRef = doc(db, 'staff_users', cleanStaffId);
 
   const fallbackVerify = async (): Promise<{

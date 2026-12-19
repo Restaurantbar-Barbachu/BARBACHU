@@ -56,6 +56,7 @@ import {
   type ProductStockFilterMode,
 } from '../utils/inventoryStock';
 import { IosPinPadModal } from './IosPinPadModal';
+import { RecipeCostManagerPanel } from './pos/RecipeCostManagerPanel';
 
 interface InventoryManagementViewProps {
   state: FullPosState;
@@ -76,7 +77,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
   notify,
   isFirebaseAdmin,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'insumos' | 'productos' | 'nuevo' | 'alertas' | 'historial'>('insumos');
+  const [activeSubTab, setActiveSubTab] = useState<'insumos' | 'productos' | 'recetas' | 'nuevo' | 'alertas' | 'historial'>('insumos');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('TODOS');
   const [onlyLowStock, setOnlyLowStock] = useState<boolean>(false);
@@ -907,6 +908,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
             [
               { id: 'insumos', label: `Insumos (${stockSummary.totalIngredients})` },
               { id: 'productos', label: `Productos de Carta (${stockSummary.totalProducts})` },
+              { id: 'recetas', label: `Recetas (${(state.recipes || []).length})` },
               { id: 'alertas', label: `Alertas (${stockSummary.lowStockIngredients + stockSummary.soldOutProducts})` },
               { id: 'nuevo', label: 'Registrar Insumo' },
               { id: 'historial', label: 'Historial' },
@@ -1535,6 +1537,11 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
             </div>
           </form>
         </div>
+      )}
+
+      {/* SUBTAB RECETAS Y COSTOS */}
+      {activeSubTab === 'recetas' && (
+        <RecipeCostManagerPanel state={state} setState={setState} notify={notify} />
       )}
 
       {/* SUBTAB 4: HISTORIAL DE MOVIMIENTOS */}

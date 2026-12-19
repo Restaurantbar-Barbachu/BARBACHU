@@ -10,8 +10,11 @@ import {
   Sale,
   ServiceType,
   StationType,
+  TipMethod,
   UserRole,
 } from './types';
+import { applyRecipeDeductionsForSale } from './utils/recipes';
+import { resolveDefaultTipMethod } from './utils/tips';
 
 const RECEIPT_LINE_SEPARATOR = '------------------------------------------';
 const DEFAULT_RESTAURANT_NAME = 'Barbachu';
@@ -289,6 +292,8 @@ export function closeAndPayOrder(
     paymentMethod: PaymentMethod;
     amountCash?: number;
     amountCard?: number;
+    tipCents?: number;
+    tipMethod?: TipMethod;
   }
 ): FullPosState {
   const order = state.orders.find((o) => o.id === params.orderId && !o.paid);
@@ -297,6 +302,19 @@ export function closeAndPayOrder(
   const now = new Date().toISOString();
   const nextReceiptNum = state.nextReceiptNumber || state.sales.length + 1;
   const receiptFolio = `BC-${String(nextReceiptNum).padStart(5, '0')}`;
+  const tipCents = Math.max(0, Math.round(Number(params.tipCents) || 0));
+  const tipMethod: TipMethod | undefined =
+    tipCents > 0 ? params.tipMethod || resolveDefaultTipMethod(params.paymentMethod) : undefined;
+
+  const recipeRes = applyRecipeDeductionsForSale({
+    items: order.items,
+    recipes: state.recipes || [],
+    inventory: state.inventory || {},
+    receipt: receiptFolio,
+    user: state.activeUser?.name || 'Caja',
+    nowIso: now,
+    createId: uid,
+  });
 
   const sale: Sale = {
     id: uid(),
@@ -306,7 +324,10 @@ export function closeAndPayOrder(
     location: order.location,
     table: order.location,
     waiter: order.waiter,
-    items: order.items.map((i) => ({ ...i })),
+    items: order.items.map((i) => ({
+      ...i,
+      recipeCostCents: recipeRes.itemRecipeCosts[i.lineId || i.key] ?? i.recipeCostCents,
+    })),
     subtotalCents: subtotalCents(order.items),
     discountCents: order.discountCents || 0,
     totalCents: order.totalCents,
@@ -314,6 +335,9 @@ export function closeAndPayOrder(
     paidAt: now,
     amountCash: params.amountCash,
     amountCard: params.amountCard,
+    tipCents: tipCents > 0 ? tipCents : 0,
+    tipMethod,
+    recipeCostCents: recipeRes.totalRecipeCostCents,
   };
 
   // Update orders: mark as closed and paid
@@ -321,7 +345,7 @@ export function closeAndPayOrder(
     o.id === order.id ? { ...o, status: 'closed' as OrderStatus, paid: true, updatedAt: now } : o
   );
 
-  // Update shift figures
+  // Update shift figures (sales + tips)
   const shift = { ...state.shift };
   if (params.paymentMethod === 'efectivo') {
     shift.cashSalesCents += order.totalCents;
@@ -331,26 +355,48 @@ export function closeAndPayOrder(
   } else if (params.paymentMethod === 'transferencia') {
     shift.transferSalesCents += order.totalCents;
   } else if (params.paymentMethod === 'mixto') {
-    const cashPart = params.amountCash || 0;
-    const cardPart = params.amountCard || (order.totalCents - cashPart);
+    const rawCash = params.amountCash ?? 0;
+    const cashPart = Math.min(order.totalCents, Math.max(0, Math.round(rawCash)));
+    const rawCard = params.amountCard;
+    const cardPart =
+      rawCard !== undefined && Number.isFinite(rawCard)
+        ? Math.max(0, Math.round(rawCard))
+        : Math.max(0, order.totalCents - cashPart);
     shift.cashSalesCents += cashPart;
     shift.expectedCashCents += cashPart;
     shift.cardSalesCents += cardPart;
   }
   shift.totalSalesCents += order.totalCents;
 
+  if (tipCents > 0 && tipMethod) {
+    shift.tipsCashCents = (shift.tipsCashCents || 0) + (tipMethod === 'efectivo' ? tipCents : 0);
+    shift.tipsCardCents = (shift.tipsCardCents || 0) + (tipMethod === 'tarjeta' ? tipCents : 0);
+    shift.tipsTransferCents =
+      (shift.tipsTransferCents || 0) + (tipMethod === 'transferencia' ? tipCents : 0);
+    shift.totalTipsCents = (shift.totalTipsCents || 0) + tipCents;
+    if (tipMethod === 'efectivo') {
+      shift.expectedCashCents += tipCents;
+    }
+  }
+
   let nextState: FullPosState = {
     ...state,
     orders: updatedOrders,
     sales: [...state.sales, sale],
+    inventory: recipeRes.movements.length > 0 ? recipeRes.nextInventory : state.inventory,
+    inventoryMovements:
+      recipeRes.movements.length > 0
+        ? [...recipeRes.movements, ...(state.inventoryMovements || [])]
+        : state.inventoryMovements,
     shift,
     nextReceiptNumber: nextReceiptNum + 1,
   };
 
+  const tipNote = tipCents > 0 ? ` · Propina: $${(tipCents / 100).toFixed(2)}` : '';
   nextState = addAudit(
     nextState,
     'Cobro registrado',
-    `Folio ${receiptFolio} · Cuenta #${order.number} (${locationLabel(order.service, order.location)}) · $${(order.totalCents / 100).toFixed(2)} [${params.paymentMethod.toUpperCase()}]`
+    `Folio ${receiptFolio} · Cuenta #${order.number} (${locationLabel(order.service, order.location)}) · $${(order.totalCents / 100).toFixed(2)}${tipNote} [${params.paymentMethod.toUpperCase()}]`
   );
 
   return nextState;
@@ -530,6 +576,12 @@ export function printReceiptText(
     `TOTAL:                           $${(sale.totalCents / 100).toFixed(2).padStart(8, ' ')}`,
     `Método de Pago:                  ${sale.paymentMethod.toUpperCase()}`
   );
+  if (typeof sale.tipCents === 'number' && sale.tipCents > 0) {
+    lines.push(
+      `Propina (${(sale.tipMethod || sale.paymentMethod).toUpperCase()}):             $${(sale.tipCents / 100).toFixed(2).padStart(8, ' ')}`,
+      `TOTAL COBRADO:                   $${((sale.totalCents + sale.tipCents) / 100).toFixed(2).padStart(8, ' ')}`
+    );
+  }
   if (typeof sale.changeGiven === 'number' && sale.changeGiven > 0) {
     lines.push(`Cambio entregado:                $${(sale.changeGiven / 100).toFixed(2).padStart(8, ' ')}`);
   }

@@ -81,26 +81,26 @@ button {
 /* Apple / iOS Frosted Glass Surfaces & Accessibility */
 .ios-glass-card {
   background: var(--mat);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 22px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .ios-glass-modal {
   background: var(--mat-deep);
-  backdrop-filter: blur(32px) saturate(180%);
-  -webkit-backdrop-filter: blur(32px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(34px) saturate(190%);
+  -webkit-backdrop-filter: blur(34px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 28px;
-  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .ios-scrim {
-  background: rgba(0, 0, 0, 0.64);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -285,12 +285,12 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: calc(10px + var(--top)) 12px 10px;
-  background: var(--mat);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border-bottom: 1px solid var(--line);
-  min-height: calc(58px + var(--top));
+  padding: calc(8px + var(--top)) 12px 8px;
+  background: rgba(16, 16, 18, 0.84);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  min-height: calc(52px + var(--top));
   position: sticky;
   top: 0;
   z-index: 30;
@@ -303,12 +303,13 @@ button {
   margin: 0;
   color: var(--cream);
   min-width: 0;
+  letter-spacing: -0.015em;
 }
 
 .pos-content {
   flex: 1;
   min-width: 0;
-  padding: 12px 12px calc(112px + var(--bot));
+  padding: 12px 12px calc(108px + var(--bot));
   overflow-y: auto;
 }
 
@@ -498,6 +499,13 @@ button {
   }
 }
 
+@media (min-width: 1024px) and (orientation: landscape) {
+  .kds-board {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
 @media (min-width: 1280px) {
   .kds-board {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -542,18 +550,38 @@ button {
 }
 
 .kds-ticket.priority-alta {
-  border-color: var(--danger);
-  background: linear-gradient(180deg, rgba(224, 82, 82, 0.15) 0%, var(--card2) 100%);
+  border-color: rgba(200, 168, 75, 0.72);
+  background: linear-gradient(180deg, rgba(200, 168, 75, 0.12) 0%, var(--card2) 100%);
 }
 
 .kds-ticket.sla-warning {
-  border-color: rgba(200, 168, 75, 0.6);
-  background: linear-gradient(180deg, rgba(200, 168, 75, 0.1) 0%, var(--card2) 100%);
+  border-color: rgba(200, 168, 75, 0.7);
+  background: linear-gradient(180deg, rgba(200, 168, 75, 0.12) 0%, var(--card2) 100%);
 }
 
-.kds-ticket.sla-critical {
-  border-color: rgba(224, 82, 82, 0.72);
-  background: linear-gradient(180deg, rgba(224, 82, 82, 0.14) 0%, var(--card2) 100%);
+.kds-ticket.sla-critical,
+.kds-ticket.priority-alta.sla-critical {
+  border-color: rgba(224, 82, 82, 0.92);
+  background: linear-gradient(180deg, rgba(224, 82, 82, 0.2) 0%, var(--card2) 100%);
+  box-shadow: 0 0 0 1px rgba(224, 82, 82, 0.35), 0 10px 26px rgba(224, 82, 82, 0.22);
+  animation: kdsOverduePulse 2.4s ease-in-out infinite;
+}
+
+@keyframes kdsOverduePulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(224, 82, 82, 0.35), 0 10px 26px rgba(224, 82, 82, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 0 2px rgba(224, 82, 82, 0.65), 0 12px 30px rgba(224, 82, 82, 0.32);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kds-ticket.sla-critical,
+  .kds-ticket.priority-alta.sla-critical {
+    animation: none;
+  }
 }
 
 /* Table Map Grid */
@@ -682,12 +710,12 @@ button {
     bottom: 0;
     left: 0;
     right: 0;
-    background: rgba(17, 17, 19, 0.94);
-    backdrop-filter: blur(22px) saturate(180%);
-    -webkit-backdrop-filter: blur(22px) saturate(180%);
-    border-top: 1px solid var(--line);
+    background: rgba(14, 14, 16, 0.9);
+    backdrop-filter: blur(26px) saturate(190%);
+    -webkit-backdrop-filter: blur(26px) saturate(190%);
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
     z-index: 50;
-    padding: 6px calc(4px + var(--right)) calc(6px + var(--bot)) calc(4px + var(--left));
+    padding: 4px calc(6px + var(--right)) calc(4px + var(--bot)) calc(6px + var(--left));
   }
   .pos-mobile-btn {
     display: flex;
@@ -695,22 +723,24 @@ button {
     align-items: center;
     justify-content: center;
     min-height: 46px;
-    gap: 3px;
-    font-size: 11px;
+    gap: 2px;
+    font-size: 10px;
     font-weight: 600;
-    color: var(--dim);
+    letter-spacing: -0.01em;
+    color: rgba(240, 230, 211, 0.62);
     background: transparent;
     border: 0;
-    border-radius: 12px;
+    border-radius: 14px;
     padding: 4px 2px;
     white-space: nowrap;
     cursor: pointer;
-    transition: color 0.15s var(--ease-out), transform 0.12s var(--ease-out);
+    transition: color 0.15s var(--ease-out), background-color 0.15s var(--ease-out), transform 0.12s var(--ease-out);
   }
   .pos-mobile-btn:active {
-    transform: scale(0.95);
+    transform: scale(0.94);
   }
   .pos-mobile-btn.active {
     color: var(--goldb);
+    background: rgba(200, 168, 75, 0.12);
   }
 }

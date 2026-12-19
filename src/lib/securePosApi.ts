@@ -14,6 +14,7 @@ import {
   type QueuedOrderOp,
   type QueuedOrderPayload,
 } from './offlineOrderQueue';
+import { isE2eHarnessEnabled } from '../utils/e2eHarness';
 import type { AuditLogEntry, Order } from '../types';
 
 export type SecurePosStatus = 'idle' | 'pending' | 'confirmed' | 'queued' | 'error';
@@ -285,6 +286,20 @@ async function runSecureTransaction<T>(
 
   try {
     if (!firebaseUser) {
+      if (isE2eHarnessEnabled()) {
+        const confirmedAt = new Date().toISOString();
+        const fallbackData = queueMeta?.fallbackData as T;
+        const orderNum = resolveOrderNumber ? resolveOrderNumber(fallbackData) : undefined;
+        const toast = buildToast(fallbackData, confirmedAt);
+        onStatusChange?.(transitionSecurePosConfirmed(operation, confirmedAt, orderNum));
+        onConfirmedToast?.(toast);
+        return {
+          status: 'confirmed',
+          data: fallbackData,
+          confirmedAt,
+          toast,
+        };
+      }
       throw new Error('Se requiere sesión autenticada en Firestore para confirmar la operación.');
     }
 

@@ -307,3 +307,40 @@ test('mergeOrdersIntoTarget preserves lines with distinct modifiers and combines
   assert.match(merged.note, /Unida con Cuenta #2/);
 });
 
+test('closeAndPayOrder handles mixto payment with explicit amountCard = 0 without falling back to full balance', () => {
+  const initial = createInitialPosState();
+  const { nextState: withOrder, orderId } = createOrUpdateOrder(initial, {
+    service: 'mesa',
+    location: '1',
+    waiter: 'Ana',
+    note: '',
+    items: [
+      { key: '701', name: 'ALAS BBQ', priceCents: 10500, qty: 1, note: '', station: 'cocina' },
+    ],
+  });
+
+  const paid = closeAndPayOrder(withOrder, {
+    orderId,
+    paymentMethod: 'mixto',
+    amountCash: 10500,
+    amountCard: 0,
+  });
+
+  assert.equal(paid.sales[0].amountCash, 10500);
+  assert.equal(paid.sales[0].amountCard, 0);
+  assert.equal(paid.shift.cashSalesCents, 10500);
+  assert.equal(paid.shift.cardSalesCents, 0);
+});
+
+test('computeOrderStatusFromItems keeps multi-station orders in preparing when only one station is ready', () => {
+  const status = computeOrderStatusFromItems(
+    [
+      { key: '701', name: 'ALAS', priceCents: 10500, qty: 1, note: '', station: 'cocina', itemStatus: 'ready' },
+      { key: '201', name: 'CORONA', priceCents: 3500, qty: 1, note: '', station: 'barra', itemStatus: 'pending' },
+    ],
+    'sent'
+  );
+  assert.equal(status, 'preparing');
+});
+
+

@@ -109,7 +109,8 @@ const firebaseConfig: FirebaseAppletConfigShape = isFirebaseConfigured
 
 export const FIREBASE_CONFIG = firebaseConfig;
 
-const app = initializeApp(firebaseConfig);
+export const firebaseApp = initializeApp(firebaseConfig);
+const app = firebaseApp;
 
 const isLocalhostBrowser =
   typeof window !== 'undefined' &&

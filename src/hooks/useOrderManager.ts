@@ -445,6 +445,14 @@ export function useOrderManager({
 
   const handleAddProductWithModifiers = useCallback(
     (prod: SoftProduct, modsArray: OrderItemModifier[]) => {
+      if (!activePerms?.canTakeOrders && !isAdminRole) {
+        notify(`Tu rol (${activeRole.toUpperCase()}) no tiene permiso para tomar comandas.`, 'error');
+        return;
+      }
+      if (!prod.saleEnabled) {
+        notify(`El producto "${prod.name}" tiene precio pendiente.`, 'error');
+        return;
+      }
       const station = prod.station || classifyProductStation(prod.category);
       setCart((prev) => [
         ...prev,
@@ -462,7 +470,7 @@ export function useOrderManager({
       ]);
       notify(`+1 ${prod.name} (${modsArray.length} modificadores)`, 'info');
     },
-    [notify]
+    [activePerms?.canTakeOrders, activeRole, isAdminRole, notify]
   );
 
   const handleAddManualItem = useCallback(
@@ -541,7 +549,14 @@ export function useOrderManager({
       targetId: string,
       fields: { pricePesos?: number; qty?: number; station?: 'cocina' | 'barra' }
     ): boolean => {
+      const targetItem = cart.find((i) => (i.lineId || i.key) === targetId);
       if (fields.pricePesos !== undefined) {
+        const nextPriceCents = Math.round(fields.pricePesos * 100);
+        const priceActuallyChanged = targetItem ? nextPriceCents !== targetItem.priceCents : true;
+        if (priceActuallyChanged && !isAdminRole) {
+          notify('Solo un Administrador puede modificar precios unitarios en la comanda.', 'error');
+          return false;
+        }
         if (!Number.isFinite(fields.pricePesos) || fields.pricePesos < 0) {
           notify('El precio unitario debe ser $0.00 o mayor.', 'error');
           return false;
@@ -557,7 +572,9 @@ export function useOrderManager({
         replaceOrderItemInList(prev, targetId, (item) => ({
           ...item,
           priceCents:
-            fields.pricePesos !== undefined ? Math.round(fields.pricePesos * 100) : item.priceCents,
+            fields.pricePesos !== undefined && isAdminRole
+              ? Math.round(fields.pricePesos * 100)
+              : item.priceCents,
           qty: fields.qty !== undefined ? Math.round(fields.qty) : item.qty,
           station: fields.station ?? item.station,
         }))
@@ -565,7 +582,7 @@ export function useOrderManager({
       notify('Línea de comanda actualizada.', 'info');
       return true;
     },
-    [notify]
+    [cart, isAdminRole, notify]
   );
 
   const handleDuplicateCartItem = useCallback(
@@ -913,21 +930,39 @@ export function useOrderManager({
       const itemTarget: ItemStatus =
         targetStatus === 'preparing' ? 'preparing' : targetStatus === 'ready' ? 'ready' : 'served';
 
+      const userRole = latest.activeUser.role;
+      const deviceStation = latest.deviceConfig?.station || 'todos';
+      let transitionedCount = 0;
+
       const updatedItems: OrderItem[] = order.items.map((it) => {
+        const itemStation = it.station || 'cocina';
         const matchesStation =
-          kitchenStation === 'todas' || (it.station || 'cocina') === kitchenStation;
+          kitchenStation === 'todas' || itemStation === kitchenStation;
         const curSt = it.itemStatus || 'pending';
-        if (matchesStation && canTransitionItemStatus(curSt, itemTarget)) {
+        if (
+          matchesStation &&
+          canTransitionItemStatus(curSt, itemTarget) &&
+          canActOnItem(userRole, itemStation, itemTarget, deviceStation)
+        ) {
+          transitionedCount += 1;
           return { ...it, itemStatus: itemTarget };
         }
         return it;
       });
 
-      const computedStatus = computeOrderStatusFromItems(updatedItems, targetStatus);
+      if (transitionedCount === 0) {
+        notify(
+          `No hay partidas autorizadas para avanzar a ${itemTarget.toUpperCase()} con tu rol (${userRole.toUpperCase()}).`,
+          'error'
+        );
+        return;
+      }
+
+      const computedStatus = computeOrderStatusFromItems(updatedItems, order.status);
       const updatedOrder: Order = {
         ...order,
         items: updatedItems,
-        status: computedStatus === order.status ? targetStatus : computedStatus,
+        status: computedStatus,
         updatedAt: now,
       };
 

@@ -14,5 +14,5 @@
     "react/purity": "off",
     "typescript/no-explicit-any": "warn"
   },
-  "ignorePatterns": ["dist/**", "dist-server/**", "dev-dist/**", "android/**", "public/**"]
+  "ignorePatterns": ["dist/**", "dist-server/**", "dev-dist/**", "android/**", "public/**", "functions/**", "playwright-report/**", "test-results/**"]
 }

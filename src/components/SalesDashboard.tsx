@@ -20,6 +20,7 @@ import {
   buildSalesTrend,
 } from '../utils/dashboardMetrics';
 import type { SalesHistoryCoverageState } from '../utils/salesWindow';
+import { ProfitabilityTipsPanel } from './pos/ProfitabilityTipsPanel';
 
 interface SalesDashboardProps {
   state: FullPosState;
@@ -506,6 +507,11 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Rentabilidad, Costo de Recetas y Propinas por Mesero */}
+      <div className="pt-2">
+        <ProfitabilityTipsPanel state={state} rangeDays={rangeDays} />
       </div>
     </section>
   );

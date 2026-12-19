@@ -11,5 +11,13 @@
     "resolveJsonModule": true,
     "strict": true
   },
-  "include": ["server.ts", "api/pedir.js"]
+  "include": [
+    "server.ts",
+    "api/pedir.js",
+    "src/lib/firebase-admin.ts",
+    "src/middleware/auth.ts",
+    "src/db/schema.ts",
+    "src/db/index.ts",
+    "src/db/posRepository.ts"
+  ]
 }

@@ -15,6 +15,16 @@ import {
 import { closeAndPayOrder, hasUnservedItems, lineTotalCents, locationLabel, uid } from '../core';
 import { filterSalesForShift } from '../utils/salesWindow';
 import {
+  QUICK_TIP_PERCENTAGES,
+  aggregateTipsByWaiter,
+  computeTipCentsFromPct,
+  parseFixedTipPesosToCents,
+  resolveDefaultTipMethod,
+  summarizeTipsByMethod,
+} from '../utils/tips';
+import { applyRecipeDeductionsForSale } from '../utils/recipes';
+import { sqlSyncSale, sqlSyncShift } from '../lib/sqlApi';
+import {
   fsCloseAndPayOrder,
   fsCloseShift,
   fsOpenNewShift,
@@ -88,6 +98,8 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
     const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('efectivo');
     const [cashTendered, setCashTendered] = useState<string>('');
     const [mixedCashInput, setMixedCashInput] = useState<string>('');
+    const [tipPct, setTipPct] = useState<number | 'fixed'>(0);
+    const [fixedTipInput, setFixedTipInput] = useState<string>('');
     const [physicalCashCount, setPhysicalCashCount] = useState<string>('');
     const [openingCashInput, setOpeningCashInput] = useState<string>('0');
     const [confirmUnservedPay, setConfirmUnservedPay] = useState<boolean>(false);
@@ -120,6 +132,21 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
 
     const reversedSales = useMemo(() => visibleSales.slice().reverse(), [visibleSales]);
 
+    const shiftTipsSummary = useMemo(
+      () => summarizeTipsByMethod(shiftScopedSales),
+      [shiftScopedSales]
+    );
+    const shiftTipsByWaiter = useMemo(
+      () => aggregateTipsByWaiter(shiftScopedSales),
+      [shiftScopedSales]
+    );
+
+    const activeTipCents = useMemo(() => {
+      if (!selectedPayOrder) return 0;
+      if (tipPct === 'fixed') return parseFixedTipPesosToCents(fixedTipInput);
+      return computeTipCentsFromPct(selectedPayOrder.totalCents, tipPct);
+    }, [selectedPayOrder, tipPct, fixedTipInput]);
+
     const executePaymentConfirmed = (order: Order, forceMarkServed: boolean) => {
       if (!canCollectPayment) {
         onNotify('Tu rol no tiene permiso para cobrar cuentas.');
@@ -146,9 +173,28 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
           }
         : latest;
 
-      const cashVal = Number(cashTendered) ? Math.round(Number(cashTendered) * 100) : undefined;
+      const tipCentsToCharge =
+        tipPct === 'fixed'
+          ? parseFixedTipPesosToCents(fixedTipInput)
+          : computeTipCentsFromPct(workingOrder.totalCents, tipPct);
+      const tipMethodToCharge =
+        tipCentsToCharge > 0 ? resolveDefaultTipMethod(paymentMethod) : undefined;
+      const totalWithTipCents = workingOrder.totalCents + tipCentsToCharge;
+
+      const cashVal =
+        cashTendered.trim() !== '' && Number.isFinite(Number(cashTendered))
+          ? Math.round(Number(cashTendered) * 100)
+          : undefined;
+      if (paymentMethod === 'efectivo' && cashVal !== undefined && cashVal < workingOrder.totalCents) {
+        onNotify(
+          `El efectivo entregado (${formatMoney(cashVal)}) es menor al total (${formatMoney(workingOrder.totalCents)}).`
+        );
+        return;
+      }
       const change =
-        cashVal && cashVal > workingOrder.totalCents ? cashVal - workingOrder.totalCents : 0;
+        paymentMethod === 'efectivo' && cashVal !== undefined && cashVal > totalWithTipCents
+          ? cashVal - totalWithTipCents
+          : 0;
       const mixedCashCents =
         paymentMethod === 'mixto'
           ? Math.min(
@@ -156,6 +202,16 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
               Math.max(0, Math.round((Number(mixedCashInput) || 0) * 100))
             )
           : undefined;
+
+      const recipePreview = applyRecipeDeductionsForSale({
+        items: workingOrder.items,
+        recipes: preparedState.recipes || [],
+        inventory: preparedState.inventory || {},
+        receipt: 'PREVIEW',
+        user: preparedState.activeUser?.name || 'Caja',
+        nowIso: new Date().toISOString(),
+        createId: uid,
+      });
 
       try {
         const nextState = closeAndPayOrder(preparedState, {
@@ -168,6 +224,8 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
               : paymentMethod === 'mixto'
               ? workingOrder.totalCents - (mixedCashCents || 0)
               : undefined,
+          tipCents: tipCentsToCharge,
+          tipMethod: tipMethodToCharge,
         });
 
         setState(nextState);
@@ -177,6 +235,11 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
         const closedOrder = nextState.orders.find((o) => o.id === workingOrder.id);
         const sale = nextState.sales[nextState.sales.length - 1];
         const latestAudit = nextState.audit[nextState.audit.length - 1];
+
+        if (sale) {
+          void sqlSyncSale({ ...sale, changeGiven: change }, recipePreview.movements);
+          void sqlSyncShift(nextState.shift);
+        }
 
         if (firebaseUser && closedOrder && sale && latestAudit) {
           void fsCloseAndPayOrder(
@@ -202,6 +265,14 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
             })
             .catch((err) => {
               const rawMsg = err instanceof Error ? err.message : 'Sin permisos';
+              if (
+                rawMsg.startsWith('ALREADY_PAID:') ||
+                rawMsg.startsWith('SHIFT_CLOSED:') ||
+                /permission/i.test(rawMsg)
+              ) {
+                setState(latest);
+                onOpenReceipt((prev) => (prev?.id === sale.id ? null : prev));
+              }
               if (rawMsg.startsWith('ALREADY_PAID:')) {
                 onNotify(rawMsg.replace('ALREADY_PAID:', ''));
               } else {
@@ -214,11 +285,20 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
         setPayOrderId('');
         setCashTendered('');
         setMixedCashInput('');
+        setTipPct(0);
+        setFixedTipInput('');
         setConfirmUnservedPay(false);
+
+        const alertNote =
+          recipePreview.alerts.length > 0
+            ? ` · Alerta stock: ${recipePreview.alerts
+                .map((a) => `${a.descripcion} (${a.severity === 'zero' ? 'AGOTADO' : `${a.newStock} ${a.unidad}`})`)
+                .join(', ')}`
+            : '';
         onNotify(
           `Cobro registrado con éxito. Folio: ${sale.receipt}${
-            change > 0 ? ` · Cambio: ${formatMoney(change)}` : ''
-          }`
+            tipCentsToCharge > 0 ? ` · Propina: ${formatMoney(tipCentsToCharge)}` : ''
+          }${change > 0 ? ` · Cambio: ${formatMoney(change)}` : ''}${alertNote}`
         );
       } catch (err: unknown) {
         onNotify(err instanceof Error ? err.message : 'Error al procesar cobro');
@@ -244,6 +324,24 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
         onNotify('Cuenta no encontrada o ya está cobrada.');
         return;
       }
+      if (paymentMethod === 'efectivo' && cashTendered.trim() !== '') {
+        const cashVal = Number(cashTendered);
+        if (!Number.isFinite(cashVal) || Math.round(cashVal * 100) < order.totalCents) {
+          onNotify('El efectivo entregado por el cliente debe cubrir el total de la cuenta.');
+          return;
+        }
+      }
+      if (paymentMethod === 'mixto' && mixedCashInput.trim() !== '') {
+        const mixedVal = Number(mixedCashInput);
+        if (
+          !Number.isFinite(mixedVal) ||
+          mixedVal < 0 ||
+          Math.round(mixedVal * 100) > order.totalCents
+        ) {
+          onNotify('El monto en efectivo del pago mixto debe estar entre $0.00 y el total de la cuenta.');
+          return;
+        }
+      }
       if (hasUnservedItems(order) && !confirmUnservedPay) {
         setConfirmUnservedPay(true);
         onNotify('Esta cuenta aún tiene productos pendientes de marcar como servidos.');
@@ -258,7 +356,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
         return;
       }
       const counted = Number(physicalCashCount);
-      if (!Number.isFinite(counted) || counted < 0) {
+      if (physicalCashCount.trim() === '' || !Number.isFinite(counted) || counted < 0) {
         onNotify('Ingresa el monto del conteo físico de efectivo en caja.');
         return;
       }
@@ -294,6 +392,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
         audit: [...prev.audit, auditEntry],
       }));
 
+      void sqlSyncShift(shift);
       if (firebaseUser) {
         void fsCloseShift(shift, firebaseUser, authorizedEmails, auditEntry).catch((err) => {
           onNotify(`Error cerrando turno en Firestore: ${formatCashierError(err)}`);
@@ -309,7 +408,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
         return;
       }
       const openingPesos = Number(openingCashInput);
-      if (!Number.isFinite(openingPesos) || openingPesos < 0) {
+      if (openingCashInput.trim() === '' || !Number.isFinite(openingPesos) || openingPesos < 0) {
         onNotify('Ingresa un fondo inicial válido ($0.00 o mayor).');
         return;
       }
@@ -349,7 +448,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
         return;
       }
       const pesos = Number(drawerAmount);
-      if (!Number.isFinite(pesos) || pesos <= 0) {
+      if (drawerAmount.trim() === '' || !Number.isFinite(pesos) || pesos <= 0) {
         onNotify('Ingresa un monto mayor a $0.00.');
         return;
       }
@@ -556,7 +655,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                     key={m}
                     type="button"
                     onClick={() => setPaymentMethod(m)}
-                    className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-bold uppercase transition-[background-color,color,border-color] duration-150 border ${
+                    className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-bold uppercase transition-[background-color,color,border-color] duration-150 border ${
                       paymentMethod === m
                         ? 'bg-[#d4af37] text-black border-[#d4af37]'
                         : 'bg-[#1e222b] text-[#9da5b4] border-[#2b303c] hover:text-white'
@@ -567,6 +666,67 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                 ))}
               </div>
             </div>
+
+            {/* Waiter Tip Selector (0% / 10% / 15% / 20% / Monto Fijo) */}
+            {selectedPayOrder && (
+              <div className="p-3.5 rounded-2xl bg-[#161618]/80 border border-white/10 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[rgba(240,230,211,0.8)]">
+                    Propina · {selectedPayOrder.waiter}
+                  </span>
+                  <span className="font-mono font-bold text-[#e8d090] tabular-nums">
+                    {formatMoney(activeTipCents)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {QUICK_TIP_PERCENTAGES.map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setTipPct(pct)}
+                      className={`min-h-[40px] rounded-xl font-bold text-xs tabular-nums transition-colors border ${
+                        tipPct === pct
+                          ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b]'
+                          : 'bg-[#0a0a0b]/60 text-[rgba(240,230,211,0.75)] border-white/10 hover:text-white'
+                      }`}
+                    >
+                      {pct === 0 ? 'Sin' : `${pct}%`}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setTipPct('fixed')}
+                    className={`min-h-[40px] rounded-xl font-bold text-xs transition-colors border ${
+                      tipPct === 'fixed'
+                        ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b]'
+                        : 'bg-[#0a0a0b]/60 text-[rgba(240,230,211,0.75)] border-white/10 hover:text-white'
+                    }`}
+                  >
+                    Fijo
+                  </button>
+                </div>
+                {tipPct === 'fixed' && (
+                  <input
+                    id="cashier-tip-fixed"
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="Monto de propina ($ MXN)"
+                    value={fixedTipInput}
+                    onChange={(e) => setFixedTipInput(e.target.value)}
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b]/70 border border-white/12 text-white font-mono tabular-nums"
+                  />
+                )}
+                {activeTipCents > 0 && (
+                  <div className="flex justify-between items-center pt-1.5 border-t border-white/10 font-mono text-xs tabular-nums">
+                    <span className="text-[rgba(240,230,211,0.7)]">Total con propina</span>
+                    <span className="font-bold text-white">
+                      {formatMoney(selectedPayOrder.totalCents + activeTipCents)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Cash Change Calculator */}
             {paymentMethod === 'efectivo' && selectedPayOrder && (
@@ -725,6 +885,52 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                 </div>
               </div>
             </div>
+
+            {/* Shift Tips Breakdown & Per-Waiter Summary */}
+            {(shiftTipsSummary.totalCents > 0 || shiftTipsByWaiter.length > 0) && (
+              <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/55 border border-white/10 space-y-2.5 text-xs tabular-nums">
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/[0.08]">
+                  <span className="font-semibold text-white">Propinas del Turno</span>
+                  <span className="font-mono font-bold text-[#e8d090]">
+                    {formatMoney(shiftTipsSummary.totalCents)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-[11px] text-[rgba(240,230,211,0.72)]">
+                  <div>
+                    Efectivo:{' '}
+                    <span className="font-mono text-white font-semibold">
+                      {formatMoney(shiftTipsSummary.cashCents)}
+                    </span>
+                  </div>
+                  <div>
+                    Tarjeta:{' '}
+                    <span className="font-mono text-white font-semibold">
+                      {formatMoney(shiftTipsSummary.cardCents)}
+                    </span>
+                  </div>
+                  <div>
+                    Transf.:{' '}
+                    <span className="font-mono text-white font-semibold">
+                      {formatMoney(shiftTipsSummary.transferCents)}
+                    </span>
+                  </div>
+                </div>
+                {shiftTipsSummary.totalCents > 0 && (
+                  <div className="pt-1.5 border-t border-white/[0.06] space-y-1">
+                    {shiftTipsByWaiter
+                      .filter((w) => w.tipsTotalCents > 0)
+                      .map((w) => (
+                        <div key={w.waiter} className="flex justify-between text-[11px]">
+                          <span className="text-[rgba(240,230,211,0.78)] truncate">{w.waiter}</span>
+                          <span className="font-mono text-[#e8d090] font-semibold">
+                            {formatMoney(w.tipsTotalCents)}
+                          </span>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Cash Drawer Movements (Ingreso / Retiro) */}
             {state.shift.isOpen && (

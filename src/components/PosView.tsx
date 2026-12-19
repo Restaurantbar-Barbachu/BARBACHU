@@ -12,7 +12,6 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
-  ChefHat,
   Clock,
   Cloud,
   DollarSign,
@@ -164,7 +163,6 @@ import {
   locationLabel,
   locationOptions,
   printPreCheckText,
-  printReceiptText,
   serviceName,
   subtotalCents,
   totalCents,
@@ -214,6 +212,10 @@ import {
   type SalesHistoryCoverageState,
 } from '../utils/salesWindow';
 import { setActiveOrderDraftState } from '../utils/swUpdate';
+import { buildE2eBootState, isE2eHarnessEnabled } from '../utils/e2eHarness';
+import { PosMobileBottomBar } from './pos/PosMobileBottomBar';
+import { PosReceiptModal } from './pos/PosReceiptModal';
+import { PosComandaSheet } from './pos/PosComandaSheet';
 
 export { useModifiers };
 export type { ModifierOption };
@@ -224,6 +226,7 @@ interface PosViewProps {
 }
 
 export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
+  const e2eModeActive = useMemo(() => isE2eHarnessEnabled(), []);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [authLoading, setAuthLoading] = useState<boolean>(false);
@@ -246,7 +249,12 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const [terminals, setTerminals] = useState<TerminalSession[]>([]);
   const [lastSyncMs, setLastSyncMs] = useState<number | null>(null);
   const [state, setState] = useState<FullPosState>(() => loadPosState());
+  const latestPosStateRef = useRef(state);
+  useEffect(() => {
+    latestPosStateRef.current = state;
+  }, [state]);
   const [view, setView] = useState<PosViewRoute>('dashboard');
+  const [comandaSheetOpen, setComandaSheetOpen] = useState<boolean>(false);
 
   // Sales pagination & window refs/state (workspace recent + active shift window + N-day history)
   const salesNextCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
@@ -377,6 +385,22 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
   // Firebase Auth listener + mobile redirect result resolution
   useEffect(() => {
+    if (e2eModeActive) {
+      let active = true;
+      void buildE2eBootState(latestPosStateRef.current).then((bootPatch) => {
+        if (!active) return;
+        setState((prev) => ({ ...prev, ...bootPatch }));
+        setWorkspaceAuthorized(true);
+        setPosAccessAllowed(true);
+        setPosAccessError(null);
+        setCloudBooting(false);
+        setAuthReady(true);
+      });
+      return () => {
+        active = false;
+      };
+    }
+
     void resolveGoogleRedirectResult((msg) => setAuthError(msg)).catch(() => undefined);
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
@@ -394,7 +418,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       }
     });
     return () => unsub();
-  }, []);
+  }, [e2eModeActive]);
 
   // Preconfigure terminal station from QR/pairing URL query (?station=cocina|barra|comandero|caja|todos)
   useEffect(() => {
@@ -711,9 +735,6 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   if (syncError) {
     throw syncError;
   }
-
-  const latestPosStateRef = useRef(state);
-  latestPosStateRef.current = state;
 
   // Keep lightweight offline cache of terminal config only
   useEffect(() => {
@@ -2043,7 +2064,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   }
 
   // Google Sign-In Gate for Production Multi-Device POS
-  if (!firebaseUser) {
+  if (!firebaseUser && !e2eModeActive) {
     return (
       <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex flex-col items-center justify-center gap-4 p-4 sm:p-6 pt-[calc(16px+env(safe-area-inset-top,0px))]">
         {secondaryInstanceBanner && (
@@ -2123,7 +2144,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             Terminal Pendiente de Autorización
           </h2>
           <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">
-            Iniciaste sesión como <strong className="text-white">{firebaseUser.email}</strong>, pero este correo aún no está autorizado en la terminal de Barbachu.
+            Iniciaste sesión como <strong className="text-white">{firebaseUser?.email}</strong>, pero este correo aún no está autorizado en la terminal de Barbachu.
           </p>
           <p className="text-xs text-[#e8d090]">
             Solicita al administrador{BOOTSTRAPPED_ADMIN_EMAIL ? (<> (<strong>{BOOTSTRAPPED_ADMIN_EMAIL}</strong>)</>) : null} agregar tu correo en <i>Administración → Gestión de Empleados</i>.
@@ -2163,7 +2184,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             Acceso al Sistema POS Restringido
           </h2>
           <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">
-            Iniciaste sesión como <strong className="text-white">{firebaseUser.email}</strong>
+            Iniciaste sesión como <strong className="text-white">{firebaseUser?.email}</strong>
             {firebaseUserRole ? (
               <>
                 {' '}con el rol registrado <strong className="text-[#e8d090] uppercase">{firebaseUserRole}</strong>
@@ -2375,9 +2396,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             </button>
           </div>
           <div className="px-2.5 py-2 rounded-2xl bg-[#16191f] border border-white/10 flex items-center justify-between gap-2 text-xs">
-            <span className="text-[#9da5b4] truncate flex items-center gap-1.5" title={firebaseUser.email || ''}>
+            <span className="text-[#9da5b4] truncate flex items-center gap-1.5" title={firebaseUser?.email || 'Modo E2E Local'}>
               <Cloud className="w-3.5 h-3.5 text-[#25d366] shrink-0" />
-              <span className="truncate">{firebaseUser.email}</span>
+              <span className="truncate">{firebaseUser?.email || 'E2E Local'}</span>
             </span>
             <button
               type="button"
@@ -2880,6 +2901,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           } else {
                             setCurrentOrderId(null);
                             setCart([]);
+                            setGeneralNote('');
+                            setPriority('normal');
+                            setDeliveryData({ name: '', phone: '', address: '', reference: '' });
                           }
                         }}
                         className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors duration-150 whitespace-nowrap shrink-0 ${
@@ -2946,6 +2970,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           } else {
                             setCurrentOrderId(null);
                             setCart([]);
+                            setGeneralNote('');
+                            setPriority('normal');
+                            setDeliveryData({ name: '', phone: '', address: '', reference: '' });
                           }
                         }}
                         className={`flex-none min-h-[44px] px-3.5 py-1.5 rounded-2xl border text-xs transition-colors duration-150 flex items-center gap-2 tabular-nums whitespace-nowrap ${
@@ -3166,13 +3193,27 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       >
                         + Nueva
                       </button>
-                      {cart.length > 0 && (
+                      {!currentOrderId && cart.length > 0 && (
                         <button
                           type="button"
-                          onClick={() => setCart([])}
+                          onClick={() => {
+                            setCart([]);
+                            setGeneralNote('');
+                            setPriority('normal');
+                            setDeliveryData({ name: '', phone: '', address: '', reference: '' });
+                          }}
                           className="min-h-[38px] px-3 py-1 rounded-xl text-xs font-semibold bg-[#e05252]/15 text-[#e05252] hover:bg-[#e05252]/25"
                         >
                           Vaciar
+                        </button>
+                      )}
+                      {currentOrderId && hasUnsavedOrderChanges && selectedOrder && (
+                        <button
+                          type="button"
+                          onClick={() => loadOrderIntoDraft(selectedOrder, true)}
+                          className="min-h-[38px] px-3 py-1 rounded-xl text-xs font-semibold bg-white/[0.06] text-[#e8d090] hover:bg-white/[0.12] border border-white/10"
+                        >
+                          Descartar
                         </button>
                       )}
                     </div>
@@ -3308,6 +3349,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                             item={item}
                             index={idx}
                             isOrderMutating={isOrderMutating}
+                            canEditPrice={isAdminRole}
                             onCancelItem={handleCancelItem}
                             onUpdateQty={handleUpdateQty}
                             onRemoveModifier={handleRemoveModifierFromCartItem}
@@ -3459,22 +3501,24 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
               {/* Mobile / Tablet Floating Comanda Summary Bar */}
               {cart.length > 0 && (
-                <div className="xl:hidden fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-5 left-3 right-3 lg:left-[284px] lg:right-6 z-40 ios-glass-modal px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2.5 sm:gap-3 border-[#c8a84b]/45">
-                  <div className="min-w-0 tabular-nums">
+                <div className="xl:hidden fixed bottom-[calc(74px+env(safe-area-inset-bottom,0px))] lg:bottom-5 left-3 right-3 lg:left-[284px] lg:right-6 z-40 ios-glass-modal px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2.5 sm:gap-3 border-[#c8a84b]/45">
+                  <button
+                    type="button"
+                    onClick={() => setComandaSheetOpen(true)}
+                    className="min-w-0 flex-1 text-left tabular-nums"
+                  >
                     <div className="text-xs font-bold text-white truncate">
                       {cart.reduce((s, i) => s + i.qty, 0)} art. · {locationLabel(currentService, currentTable)}
                     </div>
                     <div className="text-sm font-mono font-bold text-[#e8d090]">
                       {formatMoney(totalCents(cart, selectedOrder?.discountCents || 0))}
                     </div>
-                  </div>
+                  </button>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => {
-                        document.getElementById('pos-comanda-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }}
-                      className="min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-2xl bg-white/[0.08] text-white text-xs font-semibold whitespace-nowrap"
+                      onClick={() => setComandaSheetOpen(true)}
+                      className="min-h-[44px] px-3 py-1.5 rounded-2xl bg-white/[0.08] text-white text-xs font-semibold whitespace-nowrap"
                     >
                       Ver Comanda
                     </button>
@@ -3482,13 +3526,23 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       type="button"
                       disabled={isOrderMutating}
                       onClick={() => void handleSendOrder()}
-                      className="min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-2xl bg-[#25d366] text-[#0a0a0b] text-xs font-bold disabled:opacity-50 whitespace-nowrap"
+                      className="min-h-[44px] px-4 py-1.5 rounded-2xl bg-[#25d366] text-[#0a0a0b] text-xs font-bold disabled:opacity-50 whitespace-nowrap"
                     >
                       {isOrderMutating ? 'Confirmando...' : 'Enviar'}
                     </button>
                   </div>
                 </div>
               )}
+
+              <PosComandaSheet
+                open={comandaSheetOpen}
+                onClose={() => setComandaSheetOpen(false)}
+                title={`Comanda · ${locationLabel(currentService, currentTable)}`}
+                items={cart}
+                totalCents={totalCents(cart, selectedOrder?.discountCents || 0)}
+                onSendOrder={() => void handleSendOrder()}
+                isMutating={isOrderMutating}
+              />
             </div>
           )}
 
@@ -3622,119 +3676,22 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
       {/* Role-Filtered Mobile Bottom Navigation Bar */}
       {!kdsDisplayFullscreen && (
-        <nav className="pos-mobile-bar flex items-center justify-around">
-          <button
-            type="button"
-            className={`pos-mobile-btn flex-1 ${view === 'dashboard' ? 'active' : ''}`}
-            onClick={() => setView('dashboard')}
-          >
-            <LayoutDashboard className="w-4 h-4" />
-            <span>Resumen</span>
-          </button>
-          {canViewPos && (
-            <button
-              type="button"
-              className={`pos-mobile-btn flex-1 ${view === 'pos' ? 'active' : ''}`}
-              onClick={() => setView('pos')}
-            >
-              <Receipt className="w-4 h-4" />
-              <span>Comanda</span>
-            </button>
-          )}
-          {canViewTables && (
-            <button
-              type="button"
-              className={`pos-mobile-btn flex-1 ${view === 'tables' ? 'active' : ''}`}
-              onClick={() => setView('tables')}
-            >
-              <UtensilsCrossed className="w-4 h-4" />
-              <span>Mesas</span>
-            </button>
-          )}
-          {canViewKitchen && (
-            <button
-              type="button"
-              className={`pos-mobile-btn flex-1 ${view === 'kitchen' ? 'active' : ''}`}
-              onClick={() => setView('kitchen')}
-            >
-              <ChefHat className="w-4 h-4" />
-              <span>Cocina</span>
-            </button>
-          )}
-          {canViewCash && (
-            <button
-              type="button"
-              className={`pos-mobile-btn flex-1 ${view === 'cash' ? 'active' : ''}`}
-              onClick={() => setView('cash')}
-            >
-              <DollarSign className="w-4 h-4" />
-              <span>Caja</span>
-            </button>
-          )}
-        </nav>
+        <PosMobileBottomBar
+          view={view}
+          onSelectView={setView}
+          canViewPos={canViewPos}
+          canViewTables={canViewTables}
+          canViewKitchen={canViewKitchen}
+          canViewCash={canViewCash}
+        />
       )}
 
       {/* Printable Receipt Modal (Sale Ticket) */}
-      <AnimatePresence>
-        {activeReceiptSale && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={() => setActiveReceiptSale(null)}
-            className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="receipt-modal-title"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 10 }}
-              transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white/95 backdrop-blur-xl text-black rounded-[28px] max-w-sm w-full p-6 shadow-2xl border border-white/40 space-y-4"
-            >
-              <div className="flex items-center justify-between pb-2 border-b border-gray-200">
-                <h3 id="receipt-modal-title" className="font-bold text-base tracking-tight text-balance">Ticket de Venta</h3>
-                <button
-                  type="button"
-                  onClick={() => setActiveReceiptSale(null)}
-                  aria-label="Cerrar ticket de venta"
-                  className="w-11 h-11 rounded-full bg-black/5 hover:bg-black/10 flex items-center justify-center text-gray-600 hover:text-black font-bold transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <pre
-                id="printable-receipt"
-                className="text-xs leading-tight font-mono bg-gray-50 p-4 rounded-2xl border border-gray-200 overflow-x-auto whitespace-pre"
-              >
-                {printReceiptText(activeReceiptSale, state.config)}
-              </pre>
-
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="flex-1 min-h-[44px] py-2.5 rounded-2xl bg-[#173c34] hover:bg-[#28584c] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
-                >
-                  <Printer className="w-4 h-4" /> Imprimir Ticket (80mm)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveReceiptSale(null)}
-                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-gray-200 hover:bg-gray-300 text-black font-bold text-xs transition-colors"
-                >
-                  Cerrar
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <PosReceiptModal
+        sale={activeReceiptSale}
+        config={state.config}
+        onClose={() => setActiveReceiptSale(null)}
+      />
 
       {/* Printable Pre-Check Proforma Modal */}
       <AnimatePresence>

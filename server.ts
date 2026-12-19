@@ -3,6 +3,17 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import pedirHandler from './api/pedir.js';
+import { requireAuth, type AuthRequest } from './src/middleware/auth.js';
+import {
+  deleteRecipe,
+  getOrCreateWorkspaceForUser,
+  getProfitabilityReport,
+  listRecipesWithIngredients,
+  upsertInventoryBatch,
+  upsertRecipe,
+  upsertSaleWithItems,
+  upsertShift,
+} from './src/db/posRepository.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -71,11 +82,144 @@ app.use((_req, res, next) => {
   }
   next();
 });
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 
 // Proxy seguro de WhatsApp sin exponer el número en el código fuente
 app.all('/api/pedir', (req, res) => {
   pedirHandler(req, res);
+});
+
+// Rutas SQL autenticadas (Cloud SQL PostgreSQL + Drizzle ORM)
+app.get('/api/sql/recipes', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { workspace } = await getOrCreateWorkspaceForUser(
+      req.user!.uid,
+      req.user!.email ?? ''
+    );
+    const items = await listRecipesWithIngredients(workspace.id);
+    res.json({ recipes: items });
+  } catch (error) {
+    console.error('GET /api/sql/recipes failed:', error);
+    res.status(500).json({ error: 'Database query failed. Please try again later.' });
+  }
+});
+
+app.post('/api/sql/recipes', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const body = req.body ?? {};
+    const productKey = String(body.productKey ?? '').trim();
+    const productName = String(body.productName ?? '').trim();
+    if (!productKey || !productName) {
+      res.status(400).json({ error: 'productKey and productName are required.' });
+      return;
+    }
+    const { workspace } = await getOrCreateWorkspaceForUser(
+      req.user!.uid,
+      req.user!.email ?? ''
+    );
+    const saved = await upsertRecipe(workspace.id, {
+      productKey,
+      productName,
+      salePriceCents: Number(body.salePriceCents) || 0,
+      yieldQty: Number(body.yieldQty) || 1,
+      ingredients: Array.isArray(body.ingredients) ? body.ingredients : [],
+    });
+    res.json({ recipe: saved });
+  } catch (error) {
+    console.error('POST /api/sql/recipes failed:', error);
+    res.status(500).json({ error: 'Database query failed. Please try again later.' });
+  }
+});
+
+app.delete('/api/sql/recipes/:productKey', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const productKey = String(req.params.productKey ?? '').trim();
+    if (!productKey) {
+      res.status(400).json({ error: 'productKey is required.' });
+      return;
+    }
+    const { workspace } = await getOrCreateWorkspaceForUser(
+      req.user!.uid,
+      req.user!.email ?? ''
+    );
+    const result = await deleteRecipe(workspace.id, productKey);
+    res.json(result);
+  } catch (error) {
+    console.error('DELETE /api/sql/recipes failed:', error);
+    res.status(500).json({ error: 'Database query failed. Please try again later.' });
+  }
+});
+
+app.post('/api/sql/sync-inventory', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const { workspace } = await getOrCreateWorkspaceForUser(
+      req.user!.uid,
+      req.user!.email ?? ''
+    );
+    const result = await upsertInventoryBatch(workspace.id, items);
+    res.json(result);
+  } catch (error) {
+    console.error('POST /api/sql/sync-inventory failed:', error);
+    res.status(500).json({ error: 'Database query failed. Please try again later.' });
+  }
+});
+
+app.post('/api/sql/sync-shift', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const body = req.body ?? {};
+    if (!body.externalId || !body.openedAt) {
+      res.status(400).json({ error: 'externalId and openedAt are required.' });
+      return;
+    }
+    const { workspace } = await getOrCreateWorkspaceForUser(
+      req.user!.uid,
+      req.user!.email ?? ''
+    );
+    const row = await upsertShift(workspace.id, body);
+    res.json({ shift: row });
+  } catch (error) {
+    console.error('POST /api/sql/sync-shift failed:', error);
+    res.status(500).json({ error: 'Database query failed. Please try again later.' });
+  }
+});
+
+app.post('/api/sql/sync-sale', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const body = req.body ?? {};
+    if (!body.externalId || !body.receipt || !body.paidAt) {
+      res.status(400).json({ error: 'externalId, receipt, and paidAt are required.' });
+      return;
+    }
+    const { workspace } = await getOrCreateWorkspaceForUser(
+      req.user!.uid,
+      req.user!.email ?? ''
+    );
+    const saved = await upsertSaleWithItems(workspace.id, {
+      ...body,
+      items: Array.isArray(body.items) ? body.items : [],
+      movements: Array.isArray(body.movements) ? body.movements : [],
+    });
+    res.json({ sale: saved });
+  } catch (error) {
+    console.error('POST /api/sql/sync-sale failed:', error);
+    res.status(500).json({ error: 'Database query failed. Please try again later.' });
+  }
+});
+
+app.get('/api/sql/reports/profitability', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const days = Number(req.query.days) || 30;
+    const { workspace } = await getOrCreateWorkspaceForUser(
+      req.user!.uid,
+      req.user!.email ?? ''
+    );
+    const report = await getProfitabilityReport(workspace.id, days);
+    res.json(report);
+  } catch (error) {
+    console.error('GET /api/sql/reports/profitability failed:', error);
+    res.status(500).json({ error: 'Database query failed. Please try again later.' });
+  }
 });
 
 async function startServer() {

@@ -45,5 +45,8 @@ jobs:
       - name: Ejecutar pruebas unitarias y reglas de Firestore
         run: npm test
 
+      - name: Compilar y probar Cloud Functions
+        run: npm --prefix functions ci --no-audit --no-fund && npm --prefix functions run build && npm --prefix functions test
+
       - name: Compilar aplicación para producción
         run: npm run build

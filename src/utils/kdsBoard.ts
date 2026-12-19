@@ -107,19 +107,78 @@ export function countKdsOrdersByStation(openOrders: ReadonlyArray<Order>): KdsSt
   return { todas, cocina, barra };
 }
 
-export function getKdsTicketElapsedMinutes(
+export type KdsStation = 'cocina' | 'barra';
+
+export interface KdsSlaThresholdRule {
+  warningMin: number;
+  criticalMin: number;
+}
+
+export const KDS_SLA_THRESHOLDS: Record<
+  KdsStation,
+  Record<'normal' | 'alta', KdsSlaThresholdRule>
+> = {
+  cocina: {
+    normal: { warningMin: 12, criticalMin: 18 },
+    alta: { warningMin: 8, criticalMin: 12 },
+  },
+  barra: {
+    normal: { warningMin: 5, criticalMin: 8 },
+    alta: { warningMin: 4, criticalMin: 6 },
+  },
+};
+
+export interface KdsTicketSlaStatus {
+  elapsedSeconds: number;
+  elapsedMinutes: number;
+  targetMinutes: number;
+  targetSeconds: number;
+  progressPct: number;
+  isActiveForSla: boolean;
+  isOverdue: boolean;
+  overdueSeconds: number;
+  severity: KdsSlaSeverity;
+  dominantStation: KdsStation;
+}
+
+export interface KdsBoardSlaSummary {
+  totalActive: number;
+  warningCount: number;
+  overdueCount: number;
+  cocinaOverdueCount: number;
+  barraOverdueCount: number;
+  maxElapsedSeconds: number;
+  maxOverdueSeconds: number;
+  overdueOrderIds: string[];
+}
+
+export function getKdsTicketElapsedSeconds(
   createdAtIso: string,
   nowMs: number = Date.now()
 ): number {
   const createdMs = Date.parse(createdAtIso);
   if (!Number.isFinite(createdMs)) return 0;
-  return Math.max(0, Math.floor((nowMs - createdMs) / 60000));
+  return Math.max(0, Math.floor((nowMs - createdMs) / 1000));
+}
+
+export function getKdsTicketElapsedMinutes(
+  createdAtIso: string,
+  nowMs: number = Date.now()
+): number {
+  return Math.floor(getKdsTicketElapsedSeconds(createdAtIso, nowMs) / 60);
 }
 
 export function getKdsSlaSeverity(
   elapsedMinutes: number,
-  priority?: Order['priority']
+  priority?: Order['priority'],
+  station?: KdsStation
 ): KdsSlaSeverity {
+  if (station) {
+    const rule = KDS_SLA_THRESHOLDS[station][priority === 'alta' ? 'alta' : 'normal'];
+    if (elapsedMinutes >= rule.criticalMin) return 'critical';
+    if (elapsedMinutes >= rule.warningMin || priority === 'alta') return 'warning';
+    return 'normal';
+  }
   if (elapsedMinutes >= 20 || (priority === 'alta' && elapsedMinutes >= 12)) {
     return 'critical';
   }
@@ -136,6 +195,134 @@ export function formatKdsElapsedTime(elapsedMinutes: number): string {
   const hours = Math.floor(safeMins / 60);
   const rem = safeMins % 60;
   return `${hours}h ${String(rem).padStart(2, '0')}m`;
+}
+
+export function formatKdsChronometer(elapsedSeconds: number): string {
+  const totalSec = Math.max(0, Math.floor(elapsedSeconds));
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function resolveOrderDominantStation(
+  order: Order,
+  stationFilter: KdsStationFilter = 'todas'
+): KdsStation {
+  if (stationFilter === 'cocina' || stationFilter === 'barra') {
+    return stationFilter;
+  }
+  const activeItems = order.items.filter(
+    (it) => it.itemStatus !== 'ready' && it.itemStatus !== 'served'
+  );
+  const inspectItems = activeItems.length > 0 ? activeItems : order.items;
+  if (inspectItems.length === 0) return 'cocina';
+  const allBarra = inspectItems.every((it) => (it.station || 'cocina') === 'barra');
+  return allBarra ? 'barra' : 'cocina';
+}
+
+export function evaluateKdsTicketSla(
+  order: Order,
+  stationFilter: KdsStationFilter = 'todas',
+  nowMs: number = Date.now()
+): KdsTicketSlaStatus {
+  const elapsedSeconds = getKdsTicketElapsedSeconds(order.createdAt, nowMs);
+  const elapsedMinutes = Math.floor(elapsedSeconds / 60);
+  const dominantStation = resolveOrderDominantStation(order, stationFilter);
+  const rule = KDS_SLA_THRESHOLDS[dominantStation][order.priority === 'alta' ? 'alta' : 'normal'];
+  const targetMinutes = rule.criticalMin;
+  const targetSeconds = targetMinutes * 60;
+  const isActiveForSla = order.status === 'sent' || order.status === 'preparing';
+  const isOverdue = isActiveForSla && elapsedSeconds >= targetSeconds;
+  const overdueSeconds = isOverdue ? elapsedSeconds - targetSeconds : 0;
+  const progressPct =
+    targetSeconds > 0 ? Math.min(100, Math.round((elapsedSeconds / targetSeconds) * 100)) : 0;
+  const severity: KdsSlaSeverity = isActiveForSla
+    ? getKdsSlaSeverity(elapsedSeconds / 60, order.priority, dominantStation)
+    : 'normal';
+
+  return {
+    elapsedSeconds,
+    elapsedMinutes,
+    targetMinutes,
+    targetSeconds,
+    progressPct,
+    isActiveForSla,
+    isOverdue,
+    overdueSeconds,
+    severity,
+    dominantStation,
+  };
+}
+
+export function computeKdsBoardSlaSummary(
+  openOrders: ReadonlyArray<Order>,
+  stationFilter: KdsStationFilter = 'todas',
+  nowMs: number = Date.now()
+): KdsBoardSlaSummary {
+  const visibleOrders = filterKdsOrdersByStation(openOrders, stationFilter);
+  let totalActive = 0;
+  let warningCount = 0;
+  let overdueCount = 0;
+  let cocinaOverdueCount = 0;
+  let barraOverdueCount = 0;
+  let maxElapsedSeconds = 0;
+  let maxOverdueSeconds = 0;
+  const overdueOrderIds: string[] = [];
+
+  for (const order of visibleOrders) {
+    if (order.status !== 'sent' && order.status !== 'preparing') continue;
+    totalActive += 1;
+
+    const sla = evaluateKdsTicketSla(order, stationFilter, nowMs);
+    if (sla.elapsedSeconds > maxElapsedSeconds) {
+      maxElapsedSeconds = sla.elapsedSeconds;
+    }
+
+    if (sla.isOverdue) {
+      overdueCount += 1;
+      overdueOrderIds.push(order.id);
+      if (sla.overdueSeconds > maxOverdueSeconds) {
+        maxOverdueSeconds = sla.overdueSeconds;
+      }
+    } else if (sla.severity === 'warning') {
+      warningCount += 1;
+    }
+
+    const hasPendingCocina = order.items.some(
+      (it) =>
+        (it.station || 'cocina') === 'cocina' &&
+        it.itemStatus !== 'ready' &&
+        it.itemStatus !== 'served'
+    );
+    const hasPendingBarra = order.items.some(
+      (it) =>
+        (it.station || 'cocina') === 'barra' &&
+        it.itemStatus !== 'ready' &&
+        it.itemStatus !== 'served'
+    );
+
+    if (hasPendingCocina && evaluateKdsTicketSla(order, 'cocina', nowMs).isOverdue) {
+      cocinaOverdueCount += 1;
+    }
+    if (hasPendingBarra && evaluateKdsTicketSla(order, 'barra', nowMs).isOverdue) {
+      barraOverdueCount += 1;
+    }
+  }
+
+  return {
+    totalActive,
+    warningCount,
+    overdueCount,
+    cocinaOverdueCount,
+    barraOverdueCount,
+    maxElapsedSeconds,
+    maxOverdueSeconds,
+    overdueOrderIds,
+  };
 }
 
 export function aggregateKdsPrepItems(

@@ -32,6 +32,7 @@ interface PosTicketItemRowProps {
   onOpenModifiers: (item: OrderItem, index: number) => void;
   onEditNote: (targetId: string) => void;
   onDuplicateItem: (targetId: string) => void;
+  canEditPrice?: boolean;
 }
 
 export const PosTicketItemRow: React.FC<PosTicketItemRowProps> = React.memo(
@@ -46,6 +47,7 @@ export const PosTicketItemRow: React.FC<PosTicketItemRowProps> = React.memo(
     onOpenModifiers,
     onEditNote,
     onDuplicateItem,
+    canEditPrice = true,
   }) => {
     const targetId = item.lineId || item.key;
     const [isEditingFields, setIsEditingFields] = useState(false);
@@ -148,15 +150,16 @@ export const PosTicketItemRow: React.FC<PosTicketItemRowProps> = React.memo(
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[rgba(240,230,211,0.68)] mb-0.5 font-semibold">
-                      Precio ($)
+                      {canEditPrice ? 'Precio ($)' : 'Precio (Admin)'}
                     </label>
                     <input
                       type="number"
                       min="0"
                       step="0.5"
                       value={editLinePrice}
+                      disabled={!canEditPrice}
                       onChange={(e) => setEditLinePrice(e.target.value)}
-                      className="w-full min-h-[34px] px-2 py-1 rounded-lg bg-[#0a0a0b] border border-white/15 text-white font-mono tabular-nums"
+                      className="w-full min-h-[34px] px-2 py-1 rounded-lg bg-[#0a0a0b] border border-white/15 text-white font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                   </div>
                   <div>
@@ -198,7 +201,7 @@ export const PosTicketItemRow: React.FC<PosTicketItemRowProps> = React.memo(
                     type="button"
                     onClick={() => {
                       const ok = onEditFields(targetId, {
-                        pricePesos: Number(editLinePrice),
+                        pricePesos: canEditPrice ? Number(editLinePrice) : item.priceCents / 100,
                         qty: Number(editLineQty),
                         station: editLineStation,
                       });

@@ -21,8 +21,9 @@ import {
   extractErrorMessage,
   isFirestorePermissionError,
 } from '../utils/firestoreRecovery';
-import { sharedPinRateLimiter } from '../utils/pinSecurity';
+import { sharedPinRateLimiter, verifyPinSecret } from '../utils/pinSecurity';
 import { verifyRoleHasPosAccess } from '../utils/posAccessControl';
+import { isE2eHarnessEnabled } from '../utils/e2eHarness';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { BarbachuLogo } from './BarbachuLogo';
 
@@ -92,7 +93,7 @@ interface EmployeePinAuthPanelProps {
   users: PosUser[];
   activeUser: PosUser;
   permissions: Record<UserRole, RolePermissions>;
-  firebaseUser: User;
+  firebaseUser: User | null;
   isFirebaseAdmin: boolean;
   authorizedEmails: string[];
   mode: 'gate' | 'switch' | 'unlock';
@@ -191,7 +192,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
   }, [permissions, selectedEmployee]);
 
   const handleRefreshFromFirestore = async () => {
-    if (refreshing) return;
+    if (refreshing || !firebaseUser) return;
     setRefreshing(true);
     setErrorMsg(null);
     try {
@@ -235,13 +236,47 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
     setVerifying(true);
     setErrorMsg(null);
     try {
-      const res = await fsVerifyEmployeePinFromFirestore(
-        selectedEmployee.id,
-        candidatePin,
-        firebaseUser,
-        authorizedEmails,
-        users
-      );
+      let res: { ok: boolean; user?: PosUser; error?: string; errorCode?: string };
+      if (!firebaseUser && isE2eHarnessEnabled()) {
+        const valid = await verifyPinSecret(
+          candidatePin,
+          selectedEmployee.pinHash,
+          selectedEmployee.pin
+        );
+        if (!valid) {
+          res = {
+            ok: false,
+            errorCode: 'INVALID_PIN',
+            error: 'PIN incorrecto. Verifica tus 4 dígitos.',
+          };
+        } else {
+          const accessCheck = verifyRoleHasPosAccess(permissions, selectedEmployee.role);
+          res = accessCheck.allowed
+            ? {
+                ok: true,
+                user: { ...selectedEmployee, pin: '****' },
+              }
+            : {
+                ok: false,
+                errorCode: 'NO_POS_ACCESS',
+                error: accessCheck.reason,
+              };
+        }
+      } else if (firebaseUser) {
+        res = await fsVerifyEmployeePinFromFirestore(
+          selectedEmployee.id,
+          candidatePin,
+          firebaseUser,
+          authorizedEmails,
+          users
+        );
+      } else {
+        res = {
+          ok: false,
+          errorCode: 'NETWORK',
+          error: 'Se requiere sesión autenticada en Firestore para validar el PIN.',
+        };
+      }
       if (res.ok && res.user) {
         sharedPinRateLimiter.reset(rlScope);
         setLockRemainingSec(0);
@@ -273,7 +308,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
     } finally {
       setVerifying(false);
     }
-  }, [authorizedEmails, firebaseUser, onAuthenticated, rlScope, selectedEmployee, users, verifying]);
+  }, [authorizedEmails, firebaseUser, onAuthenticated, permissions, rlScope, selectedEmployee, users, verifying]);
 
   const handleDigit = useCallback((digit: string) => {
     if (verifying || isLocked || !selectedEmployee || pin.length >= 4) return;
@@ -412,6 +447,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                     <button
                       key={emp.id}
                       type="button"
+                      data-testid={`pin-user-${emp.id}`}
                       disabled={verifying}
                       onClick={() => {
                         setSelectedId(emp.id);
@@ -523,7 +559,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                   Verificando PIN en Firestore...
                 </p>
               ) : errorMsg ? (
-                <p className="text-xs font-semibold text-[#e05252] min-h-[18px]">
+                <p data-testid="pin-auth-error" className="text-xs font-semibold text-[#e05252] min-h-[18px]">
                   {errorMsg}
                 </p>
               ) : (
@@ -585,7 +621,8 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
         {(onSwitchToMenu || onSignOutGoogle) && (
           <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs">
             <span className="text-[rgba(240,230,211,0.68)] truncate">
-              Terminal enlazada: <strong className="text-white">{firebaseUser.email}</strong>
+              Terminal enlazada:{' '}
+              <strong className="text-white">{firebaseUser?.email || 'Modo E2E Local'}</strong>
             </span>
             <div className="flex items-center gap-2">
               {onSwitchToMenu && (

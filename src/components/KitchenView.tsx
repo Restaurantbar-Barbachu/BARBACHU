@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import {
+  AlertTriangle,
   ArrowLeft,
   Banknote,
   Check,
@@ -8,6 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Filter,
   Flame,
   Maximize2,
   Minimize2,
@@ -18,15 +20,16 @@ import {
   Wine,
 } from 'lucide-react';
 import { locationLabel, nextItemStatus } from '../core';
+import { playKdsOverdueAlertSound } from '../lib/pushNotifications';
 import { formatMoney } from '../storage';
 import type { ItemStatus, Order, OrderStatus } from '../types';
 import {
   aggregateKdsPrepItems,
+  computeKdsBoardSlaSummary,
   countKdsOrdersByStation,
+  evaluateKdsTicketSla,
   filterKdsOrderItems,
-  formatKdsElapsedTime,
-  getKdsSlaSeverity,
-  getKdsTicketElapsedMinutes,
+  formatKdsChronometer,
   getKdsTicketLayoutId,
   KDS_CARD_SPRING_TRANSITION,
   partitionKdsOrders,
@@ -92,11 +95,13 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
   }) => {
     const [nowMs, setNowMs] = useState<number>(() => Date.now());
     const [showPrepSummary, setShowPrepSummary] = useState<boolean>(true);
+    const [onlyOverdue, setOnlyOverdue] = useState<boolean>(false);
+    const announcedOverdueIdsRef = useRef<Set<string>>(new Set());
 
     useEffect(() => {
       const id = window.setInterval(() => {
         setNowMs(Date.now());
-      }, 15000);
+      }, 1000);
       return () => window.clearInterval(id);
     }, []);
 
@@ -113,13 +118,60 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
 
     const stationCounts = useMemo(() => countKdsOrdersByStation(openOrders), [openOrders]);
 
+    const slaSummary = useMemo(
+      () => computeKdsBoardSlaSummary(openOrders, kitchenStation, nowMs),
+      [openOrders, kitchenStation, nowMs]
+    );
+
+    const overdueIdSet = useMemo(
+      () => new Set(slaSummary.overdueOrderIds),
+      [slaSummary.overdueOrderIds]
+    );
+
+    useEffect(() => {
+      const prevSet = announcedOverdueIdsRef.current;
+      let hasNewOverdue = false;
+      for (const orderId of slaSummary.overdueOrderIds) {
+        if (!prevSet.has(orderId)) {
+          hasNewOverdue = true;
+          prevSet.add(orderId);
+        }
+      }
+      for (const existingId of Array.from(prevSet)) {
+        if (!overdueIdSet.has(existingId)) {
+          prevSet.delete(existingId);
+        }
+      }
+      if (hasNewOverdue && soundEnabled) {
+        playKdsOverdueAlertSound();
+      }
+    }, [slaSummary.overdueOrderIds, overdueIdSet, soundEnabled]);
+
     const {
-      sent: sentOrders,
-      preparing: preparingOrders,
-      readyOrServed: readyOrServedOrders,
+      sent: rawSentOrders,
+      preparing: rawPreparingOrders,
+      readyOrServed: rawReadyOrServedOrders,
     } = useMemo(
       () => partitionKdsOrders(openOrders, kitchenStation),
       [openOrders, kitchenStation]
+    );
+
+    const sentOrders = useMemo(
+      () => (onlyOverdue ? rawSentOrders.filter((o) => overdueIdSet.has(o.id)) : rawSentOrders),
+      [onlyOverdue, overdueIdSet, rawSentOrders]
+    );
+
+    const preparingOrders = useMemo(
+      () =>
+        onlyOverdue
+          ? rawPreparingOrders.filter((o) => overdueIdSet.has(o.id))
+          : rawPreparingOrders,
+      [onlyOverdue, overdueIdSet, rawPreparingOrders]
+    );
+
+    const readyOrServedOrders = useMemo(
+      () => (onlyOverdue ? [] : rawReadyOrServedOrders),
+      [onlyOverdue, rawReadyOrServedOrders]
     );
 
     const prepSummary = useMemo(
@@ -128,63 +180,119 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
     );
 
     const renderTicketMetaHeader = (order: Order) => {
-      const elapsedMins = getKdsTicketElapsedMinutes(order.createdAt, nowMs);
-      const severity = getKdsSlaSeverity(elapsedMins, order.priority);
+      const sla = evaluateKdsTicketSla(order, kitchenStation, nowMs);
       const filteredItems = filterKdsOrderItems(order.items, kitchenStation);
       const readyCount = filteredItems.filter(
         (it) => it.itemStatus === 'ready' || it.itemStatus === 'served'
       ).length;
 
       return (
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-sm font-bold text-white flex flex-wrap items-center gap-1.5 tabular-nums">
-              <span>Cuenta #{order.number}</span>
-              <span className="text-xs text-[#eed889]">
-                · {locationLabel(order.service, order.location)}
-              </span>
+        <div className="space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-white flex flex-wrap items-center gap-1.5 tabular-nums">
+                <span>Cuenta #{order.number}</span>
+                <span className="text-xs text-[#eed889]">
+                  · {locationLabel(order.service, order.location)}
+                </span>
+              </div>
+              <div className="text-xs text-[#9da5b4] tabular-nums mt-0.5">
+                {order.waiter} ·{' '}
+                {new Date(order.createdAt).toLocaleTimeString('es-MX', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}{' '}
+                · {readyCount}/{filteredItems.length} listos
+              </div>
             </div>
-            <div className="text-xs text-[#9da5b4] tabular-nums mt-0.5">
-              {order.waiter} ·{' '}
-              {new Date(order.createdAt).toLocaleTimeString('es-MX', {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}{' '}
-              · {readyCount}/{filteredItems.length} listos
+
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <div className="flex items-center gap-1.5">
+                <span
+                  data-testid={`kds-timer-${order.id}`}
+                  className={`px-2 py-0.5 rounded-lg text-xs font-mono font-bold tabular-nums inline-flex items-center gap-1 border ${
+                    sla.isOverdue || sla.severity === 'critical'
+                      ? 'bg-[#e05252]/25 text-[#ff9b9b] border-[#e05252]/70'
+                      : sla.severity === 'warning'
+                      ? 'bg-[#c8a84b]/20 text-[#e8d090] border-[#c8a84b]/50'
+                      : 'bg-white/[0.06] text-[#d5dbe6] border-white/10'
+                  }`}
+                  title={`Cronómetro en vivo · Meta SLA ${sla.dominantStation}: ${sla.targetMinutes} min`}
+                >
+                  {sla.isOverdue ? (
+                    <AlertTriangle className="w-3 h-3 text-[#ff8a8a]" aria-hidden="true" />
+                  ) : (
+                    <Clock className="w-3 h-3" aria-hidden="true" />
+                  )}
+                  {formatKdsChronometer(sla.elapsedSeconds)}
+                </span>
+                {order.priority === 'alta' && (
+                  <span className="px-2 py-0.5 rounded text-[11px] bg-[#e05252] text-white font-bold">
+                    ALTA
+                  </span>
+                )}
+              </div>
+
+              {sla.isActiveForSla && (
+                <span
+                  data-testid={`kds-sla-badge-${order.id}`}
+                  className={`text-[10px] font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1 tabular-nums ${
+                    sla.isOverdue
+                      ? 'text-[#ff8a8a]'
+                      : sla.severity === 'warning'
+                      ? 'text-[#e8d090]'
+                      : 'text-[#6ee7b7]'
+                  }`}
+                >
+                  {sla.isOverdue ? (
+                    <>
+                      <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      EXCEDIDA +{formatKdsChronometer(sla.overdueSeconds)}
+                    </>
+                  ) : sla.severity === 'warning' ? (
+                    <>POR VENCER · META {sla.targetMinutes}m</>
+                  ) : (
+                    <>EN TIEMPO · META {sla.targetMinutes}m</>
+                  )}
+                </span>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span
-              className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold tabular-nums inline-flex items-center gap-1 border ${
-                severity === 'critical'
-                  ? 'bg-[#e05252]/20 text-[#ff8a8a] border-[#e05252]/50'
-                  : severity === 'warning'
-                  ? 'bg-[#c8a84b]/20 text-[#e8d090] border-[#c8a84b]/45'
-                  : 'bg-white/[0.06] text-[#9da5b4] border-white/10'
-              }`}
-              title={`Tiempo transcurrido desde apertura de cuenta`}
+          {sla.isActiveForSla && (
+            <div
+              className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden"
+              aria-hidden="true"
             >
-              <Clock className="w-3 h-3" aria-hidden="true" />
-              {formatKdsElapsedTime(elapsedMins)}
-            </span>
-            {order.priority === 'alta' && (
-              <span className="px-2 py-0.5 rounded text-xs bg-[#e05252] text-white font-bold">
-                ALTA
-              </span>
-            )}
-          </div>
+              <div
+                className={`h-full rounded-full transition-transform duration-300 ${
+                  sla.isOverdue || sla.severity === 'critical'
+                    ? 'bg-[#e05252]'
+                    : sla.severity === 'warning'
+                    ? 'bg-[#c8a84b]'
+                    : 'bg-[#25d366]'
+                }`}
+                style={{
+                  transform: `scaleX(${Math.max(0.04, sla.progressPct / 100)})`,
+                  transformOrigin: 'left',
+                }}
+              />
+            </div>
+          )}
         </div>
       );
     };
 
     const getTicketUrgencyClass = (order: Order): string => {
-      if (order.priority === 'alta') return 'priority-alta';
-      const elapsedMins = getKdsTicketElapsedMinutes(order.createdAt, nowMs);
-      const severity = getKdsSlaSeverity(elapsedMins, order.priority);
-      if (severity === 'critical') return 'sla-critical';
-      if (severity === 'warning') return 'sla-warning';
-      return '';
+      const sla = evaluateKdsTicketSla(order, kitchenStation, nowMs);
+      const classes: string[] = [];
+      if (order.priority === 'alta') classes.push('priority-alta');
+      if (sla.isOverdue || sla.severity === 'critical') {
+        classes.push('sla-critical');
+      } else if (sla.severity === 'warning') {
+        classes.push('sla-warning');
+      }
+      return classes.join(' ');
     };
 
     return (
@@ -297,6 +405,101 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
             )}
           </div>
         </div>
+
+        {/* Real-Time SLA Monitor & Overdue Alert Banner */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-4 py-3 ios-glass-card">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs tabular-nums">
+            <span className="inline-flex items-center gap-1.5 font-bold text-[#e8d090]">
+              <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+              SLA Cocina 18m / Barra 8m
+            </span>
+            <span className="text-[rgba(240,230,211,0.72)]">
+              En preparación:{' '}
+              <strong className="font-mono text-white">{slaSummary.totalActive}</strong>
+            </span>
+            <span className="text-[rgba(240,230,211,0.72)]">
+              Por vencer:{' '}
+              <strong className="font-mono text-[#e8d090]">{slaSummary.warningCount}</strong>
+            </span>
+            <span className="text-[rgba(240,230,211,0.72)]">
+              Cocina excedidas:{' '}
+              <strong
+                className={`font-mono ${
+                  slaSummary.cocinaOverdueCount > 0 ? 'text-[#ff8a8a]' : 'text-[#6ee7b7]'
+                }`}
+              >
+                {slaSummary.cocinaOverdueCount}
+              </strong>
+            </span>
+            <span className="text-[rgba(240,230,211,0.72)]">
+              Barra excedidas:{' '}
+              <strong
+                className={`font-mono ${
+                  slaSummary.barraOverdueCount > 0 ? 'text-[#ff8a8a]' : 'text-[#6ee7b7]'
+                }`}
+              >
+                {slaSummary.barraOverdueCount}
+              </strong>
+            </span>
+            <span className="text-[rgba(240,230,211,0.72)]">
+              Mayor espera:{' '}
+              <strong className="font-mono text-white">
+                {formatKdsChronometer(slaSummary.maxElapsedSeconds)}
+              </strong>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="kds-overdue-filter"
+              aria-pressed={onlyOverdue}
+              onClick={() => setOnlyOverdue((prev) => !prev)}
+              className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                onlyOverdue
+                  ? 'bg-[#e05252] border-[#e05252] text-white'
+                  : slaSummary.overdueCount > 0
+                  ? 'bg-[#e05252]/18 border-[#e05252]/65 text-[#ff9b9b] hover:bg-[#e05252]/28'
+                  : 'bg-white/[0.05] border-white/15 text-[rgba(240,230,211,0.78)] hover:text-white'
+              }`}
+            >
+              <Filter className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Solo Excedidas ({slaSummary.overdueCount})</span>
+            </button>
+          </div>
+        </div>
+
+        {slaSummary.overdueCount > 0 && (
+          <div
+            data-testid="kds-overdue-banner"
+            role="status"
+            aria-live="polite"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-[#e05252]/18 border border-[#e05252]/70 text-xs text-white"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-[#ff8a8a] shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <span className="font-bold uppercase tracking-wide text-[#ff9b9b]">
+                  Alerta SLA · {slaSummary.overdueCount}{' '}
+                  {slaSummary.overdueCount === 1 ? 'comanda excedida' : 'comandas excedidas'}
+                </span>
+                <span className="text-[rgba(240,230,211,0.85)] ml-2 font-mono tabular-nums">
+                  · Cocina: {slaSummary.cocinaOverdueCount} · Barra: {slaSummary.barraOverdueCount}{' '}
+                  · Retraso máx +{formatKdsChronometer(slaSummary.maxOverdueSeconds)}
+                </span>
+              </div>
+            </div>
+            {!onlyOverdue && (
+              <button
+                type="button"
+                onClick={() => setOnlyOverdue(true)}
+                className="min-h-[34px] px-3 py-1 rounded-xl bg-[#e05252] hover:bg-[#c94141] text-white font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+              >
+                Filtrar excedidas
+              </button>
+            )}
+          </div>
+        )}
 
         {/* All-Day Active Production Summary Strip */}
         {prepSummary.length > 0 && (

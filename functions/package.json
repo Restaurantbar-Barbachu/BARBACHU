@@ -1,0 +1,21 @@
+{
+  "name": "barbachu-functions",
+  "version": "1.0.0",
+  "description": "Server-side Firebase Cloud Functions for Barbachu POS pricing, discount, payment, and PIN verification.",
+  "main": "lib/index.js",
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/*.test.js"
+  },
+  "engines": {
+    "node": "20"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.2.0",
+    "firebase-functions": "^6.3.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  },
+  "private": true
+}

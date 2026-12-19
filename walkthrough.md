@@ -29,3 +29,53 @@
   - `npm test`: Passed 144 / 144 tests across 9 suites.
   - `npm run build` & production server smoke test (`NODE_ENV=production node dist-server/server.js`): Served `HTTP 200` on `/` and `/api/pedir` with `X-Content-Type-Options`, `Content-Security-Policy`, `Referrer-Policy`, `Permissions-Policy`, and `Strict-Transport-Security` headers.
 - **Live Firestore rules deployment**: Deployed updated `firestore.rules` via `DeployRules` RPC cleanly.
+
+---
+
+# KDS SLA, Server Validation & E2E Reliability Update
+
+## Real-Time KDS SLA & Overdue Alert System (`cocina` & `barra`)
+- Added 1-second live chronometer (`MM:SS` / `H:MM:SS`) and station/priority-aware SLA thresholds (`cocina`: 12m/18m normal, 8m/12m `alta`; `barra`: 5m/8m normal, 4m/6m `alta`) in `src/utils/kdsBoard.ts` and `src/components/KitchenView.tsx`.
+- Fixed priority urgency styling so `priority === 'alta'` never masks overdue `sla-critical` borders/animations, added explicit text+icon SLA badges (`EN TIEMPO`, `POR VENCER`, `EXCEDIDA +MM:SS`), progress bars, top overdue summary banner (`data-testid="kds-overdue-banner"`), `"Solo Excedidas (N)"` filter toggle, and one-time overdue Web Audio chime (`playKdsOverdueAlertSound`).
+
+## Server-Side Validation via Cloud Functions (`functions/`)
+- Added Firebase Cloud Functions v2 (`us-central1`) targeting Firestore database `ai-studio-barbachu-d5d9c18a-3e30-4f57-83ae-eb37592edf0c` in `functions/src/`:
+  - `verifyEmployeePin`: server-side PBKDF2-SHA256 verification (`crypto.timingSafeEqual`) with 5-attempt exponential lockout persisted on `/workspaces/{ownerUid}/staff_users/{staffId}`.
+  - `validateAndSaveOrder`: server catalog repricing (rejecting non-admin price tampering), `canApplyDiscount` enforcement and discount clamping, and order persistence.
+  - `validateAndClosePayment`: transactional order closure (`ALREADY_PAID` & `SHIFT_CLOSED` guards), `efectivo` / `mixto` split validation, receipt sequencing, and atomic shift sales updates.
+- Wired typed client bridge (`src/lib/cloudFunctions.ts`) into `src/lib/firestoreSync.ts` gated by `VITE_ENABLE_CLOUD_FUNCTIONS=true` (deploy with `firebase deploy --only functions` on Firebase Blaze plan).
+
+## Bug Fixes & Verification
+- Fixed `mixto` `amountCard: 0` falsy fallback (`src/core.ts`), non-admin item price override and multi-station partial readiness (`src/hooks/useOrderManager.ts`, `src/components/pos/PosTicketItemRow.tsx`), insufficient cash / unconfirmed rejection rollback (`src/components/CashierView.tsx`), and stale service draft/discard resets (`src/components/PosView.tsx`).
+- **Verification**:
+  - `npm run lint`: Passed (`tsc --noEmit`, `oxlint`, `eslint`).
+  - `npm test`: Passed 147 / 147 root unit tests.
+  - `npm --prefix functions run build && npm --prefix functions test`: Built cleanly and passed 5 / 5 Cloud Functions tests.
+  - `npm run build`: Built production web + `dist-server` cleanly.
+  - `npm run test:e2e`: Passed 3 / 3 Playwright Chromium E2E tests covering waiter restrictions, KDS SLA overdue alerts, and cashier checkout / mixed payment / Corte Z (also configured in `.github/workflows/playwright-e2e.yml` and `.github/workflows/vite-ci.yml`).
+
+
+---
+
+# KDS SLA, Server Validation & E2E Reliability Update
+
+## Real-Time KDS SLA & Overdue Alert System (`cocina` & `barra`)
+- Added 1-second live chronometer (`MM:SS` / `H:MM:SS`) and station/priority-aware SLA thresholds (`cocina`: 12m/18m normal, 8m/12m `alta`; `barra`: 5m/8m normal, 4m/6m `alta`) in `src/utils/kdsBoard.ts` and `src/components/KitchenView.tsx`.
+- Fixed priority urgency styling so `priority === 'alta'` never masks overdue `sla-critical` borders/animations, added explicit text+icon SLA badges (`EN TIEMPO`, `POR VENCER`, `EXCEDIDA +MM:SS`), progress bars, top overdue summary banner (`data-testid="kds-overdue-banner"`), `"Solo Excedidas (N)"` filter toggle, and one-time overdue Web Audio chime (`playKdsOverdueAlertSound`).
+
+## Server-Side Validation via Cloud Functions (`functions/`)
+- Added Firebase Cloud Functions v2 (`us-central1`) targeting Firestore database `ai-studio-barbachu-d5d9c18a-3e30-4f57-83ae-eb37592edf0c` in `functions/src/`:
+  - `verifyEmployeePin`: server-side PBKDF2-SHA256 verification (`crypto.timingSafeEqual`) with 5-attempt exponential lockout persisted on `/workspaces/{ownerUid}/staff_users/{staffId}`.
+  - `validateAndSaveOrder`: server catalog repricing (rejecting non-admin price tampering), `canApplyDiscount` enforcement and discount clamping, and order persistence.
+  - `validateAndClosePayment`: transactional order closure (`ALREADY_PAID` & `SHIFT_CLOSED` guards), `efectivo` / `mixto` split validation, receipt sequencing, and atomic shift sales updates.
+- Wired typed client bridge (`src/lib/cloudFunctions.ts`) into `src/lib/firestoreSync.ts` gated by `VITE_ENABLE_CLOUD_FUNCTIONS=true` (deploy with `firebase deploy --only functions` on Firebase Blaze plan).
+
+## Bug Fixes & Verification
+- Fixed `mixto` `amountCard: 0` falsy fallback (`src/core.ts`), non-admin item price override and multi-station partial readiness (`src/hooks/useOrderManager.ts`, `src/components/pos/PosTicketItemRow.tsx`), insufficient cash / unconfirmed rejection rollback (`src/components/CashierView.tsx`), and stale service draft/discard resets (`src/components/PosView.tsx`).
+- **Verification**:
+  - `npm run lint`: Passed (`tsc --noEmit`, `oxlint`, `eslint`).
+  - `npm test`: Passed 147 / 147 root unit tests.
+  - `npm --prefix functions run build && npm --prefix functions test`: Built cleanly and passed 5 / 5 Cloud Functions tests.
+  - `npm run build`: Built production web + `dist-server` cleanly.
+  - `npm run test:e2e`: Passed 3 / 3 Playwright Chromium E2E tests covering waiter restrictions, KDS SLA overdue alerts, and cashier checkout / mixed payment / Corte Z (also configured in `.github/workflows/playwright-e2e.yml` and `.github/workflows/vite-ci.yml`).
+
