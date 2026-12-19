@@ -5,7 +5,7 @@ import {
   evaluateServerPinLockout,
   nextServerPinFailureState,
   verifyPbkdf2Sha256Pin,
-} from './pinCrypto';
+} from './pinCrypto.js';
 import {
   authorizeAndClampDiscount,
   repriceOrderItemsFromCatalog,
@@ -14,7 +14,7 @@ import {
   type CatalogProductRecord,
   type RolePermissions,
   type UserRole,
-} from './validators';
+} from './validators.js';
 
 function buildPbkdf2Hash(pin: string, saltHex: string, iterations = 100_000): string {
   const derived = pbkdf2Sync(pin, Buffer.from(saltHex, 'hex'), iterations, 32, 'sha256').toString('hex');

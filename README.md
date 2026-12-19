@@ -6,13 +6,16 @@ Sistema integral de **Punto de Venta (POS)** en tiempo real y **Menú Digital** 
 
 ## Estructura del Repositorio
 
-- `src/` — Código fuente de la aplicación (componentes, utilidades de POS, sincronización Firestore y pruebas unitarias `*.test.ts`).
-- `public/` — Iconos PWA (`favicon.ico`, `icon.svg`, `pwa-*.png`, `apple-touch-icon.png`, `og-image.png`), `manifest.json`, `robots.txt` y `sw-push.js`.
+- `src/` — Código fuente de la aplicación (`components/{admin,common,firebase,inventory,kds,menu,pos}`, `data/`, `db/`, `hooks/`, `lib/`, `middleware/`, `utils/` y pruebas unitarias `*.test.ts`).
+- `public/` — Iconos PWA (`favicon.ico`, `icon.svg`, `pwa-*.png`, `apple-touch-icon.png`, `og-image.png`), `manifest.json`, `robots.txt`, `sitemap.xml` y `sw-push.js`.
 - `api/` — Endpoint serverless `/api/pedir.js` para redirección segura a WhatsApp (pedidos a domicilio y consultas del menú) leyendo `WA_NUMBER` desde variables de entorno.
+- `functions/` — Firebase Cloud Functions v2 para validación de PIN, precios, descuentos y cobros en servidor.
+- `e2e/` — Pruebas End-to-End con Playwright (`cashier-checkout.spec.ts`, `waiter-and-kds.spec.ts`).
+- `docs/` — Documentación técnica (`ANDROID_BUILD.md`, `GUIA_STOCK_MIN_MAX.md`, `security_spec.md`).
 - `android/` — Proyecto nativo Capacitor (`com.barbachu.pos`) conectado al build web (excluye `android/app/src/main/assets/public/`, `*.apk` y `*.aab` en Git).
-- `.github/workflows/` — Flujos de CI (`vite-ci.yml`, `codeql.yml`, `ui-check.yml`) con `npm ci`, caché de `npm` y acciones fijadas por SHA.
+- `.github/workflows/` — Flujos de CI (`vite-ci.yml`, `codeql.yml`, `ui-check.yml`, `playwright-e2e.yml`) con `npm ci`, caché de `npm` y acciones fijadas por SHA.
 - `.github/dependabot.yml` — Actualizaciones semanales automáticas para `npm` y `github-actions`.
-- Raíz — Documentación (`README.md`, `ANDROID_BUILD.md`, `GUIA_STOCK_MIN_MAX.md`, `security_spec.md`), reglas de Firestore (`firestore.rules`, `firestore.rules.test.ts`), configuración (`package.json`, `package-lock.json`, `capacitor.config.ts`, `server.ts`, `vite.config.ts`, `vercel.json`).
+- Raíz — Reglas e índices de Firestore (`firestore.rules`, `firestore.rules.test.ts`, `firestore.indexes.json`), configuración (`package.json`, `package-lock.json`, `capacitor.config.ts`, `firebase.json`, `server.ts`, `vite.config.ts`, `vercel.json`) y `README.md`.
 
 ---
 

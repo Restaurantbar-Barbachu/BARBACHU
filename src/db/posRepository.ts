@@ -3,11 +3,14 @@ import { db } from './index.js';
 import {
   inventoryItems,
   inventoryMovements,
+  purchaseOrderItems,
+  purchaseOrders,
   recipeIngredients,
   recipes,
   saleItems,
   sales,
   shifts,
+  suppliers,
   users,
   workspaces,
 } from './schema.js';
@@ -505,5 +508,222 @@ export async function getProfitabilityReport(workspaceId: number, days = 30) {
     };
   } catch (error) {
     throw sanitizeDbError('getProfitabilityReport', error);
+  }
+}
+
+export interface UpsertSupplierInput {
+  externalId: string;
+  name: string;
+  contactName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  category: string;
+  leadTimeDays?: number;
+  notes?: string | null;
+  active?: boolean;
+}
+
+export async function listSuppliers(workspaceId: number) {
+  try {
+    const rows = await db
+      .select()
+      .from(suppliers)
+      .where(eq(suppliers.workspaceId, workspaceId))
+      .orderBy(suppliers.name);
+
+    return rows.map((r) => ({
+      id: r.externalId,
+      name: r.name,
+      contactName: r.contactName ?? undefined,
+      phone: r.phone ?? undefined,
+      email: r.email ?? undefined,
+      category: r.category,
+      leadTimeDays: r.leadTimeDays,
+      notes: r.notes ?? undefined,
+      active: r.active,
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+  } catch (error) {
+    throw sanitizeDbError('listSuppliers', error);
+  }
+}
+
+export async function upsertSupplier(workspaceId: number, input: UpsertSupplierInput) {
+  try {
+    const [row] = await db
+      .insert(suppliers)
+      .values({
+        workspaceId,
+        externalId: input.externalId,
+        name: input.name.trim(),
+        contactName: input.contactName ?? null,
+        phone: input.phone ?? null,
+        email: input.email ?? null,
+        category: input.category || 'General',
+        leadTimeDays: Math.max(0, Math.round(Number(input.leadTimeDays) || 1)),
+        notes: input.notes ?? null,
+        active: input.active !== false,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [suppliers.workspaceId, suppliers.externalId],
+        set: {
+          name: input.name.trim(),
+          contactName: input.contactName ?? null,
+          phone: input.phone ?? null,
+          email: input.email ?? null,
+          category: input.category || 'General',
+          leadTimeDays: Math.max(0, Math.round(Number(input.leadTimeDays) || 1)),
+          notes: input.notes ?? null,
+          active: input.active !== false,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
+  } catch (error) {
+    throw sanitizeDbError('upsertSupplier', error);
+  }
+}
+
+export async function deleteSupplier(workspaceId: number, externalId: string) {
+  try {
+    await db
+      .delete(suppliers)
+      .where(and(eq(suppliers.workspaceId, workspaceId), eq(suppliers.externalId, externalId)));
+    return { deleted: true };
+  } catch (error) {
+    throw sanitizeDbError('deleteSupplier', error);
+  }
+}
+
+export interface UpsertPurchaseOrderInput {
+  externalId: string;
+  folio: string;
+  supplierId?: string | null;
+  supplierName: string;
+  status: string;
+  totalCents: number;
+  notes?: string | null;
+  createdBy: string;
+  receivedBy?: string | null;
+  createdAt: string;
+  receivedAt?: string | null;
+  items: Array<{
+    inventoryClave: number;
+    descripcion: string;
+    unidad: string;
+    qty: number;
+    unitCostCents: number;
+  }>;
+}
+
+export async function listPurchaseOrdersWithItems(workspaceId: number) {
+  try {
+    const orderRows = await db
+      .select()
+      .from(purchaseOrders)
+      .where(eq(purchaseOrders.workspaceId, workspaceId))
+      .orderBy(desc(purchaseOrders.createdAt))
+      .limit(100);
+
+    if (orderRows.length === 0) return [];
+
+    const itemRows = await db
+      .select()
+      .from(purchaseOrderItems)
+      .innerJoin(purchaseOrders, eq(purchaseOrderItems.purchaseOrderId, purchaseOrders.id))
+      .where(eq(purchaseOrders.workspaceId, workspaceId));
+
+    const byOrder = new Map<number, typeof itemRows>();
+    for (const row of itemRows) {
+      const list = byOrder.get(row.purchase_order_items.purchaseOrderId) || [];
+      list.push(row);
+      byOrder.set(row.purchase_order_items.purchaseOrderId, list);
+    }
+
+    return orderRows.map((o) => ({
+      id: o.externalId,
+      folio: o.folio,
+      supplierId: o.supplierExternalId ?? undefined,
+      supplierName: o.supplierName,
+      status: o.status,
+      totalCents: o.totalCents,
+      notes: o.notes ?? undefined,
+      createdBy: o.createdBy,
+      receivedBy: o.receivedBy ?? undefined,
+      createdAt: o.createdAt.toISOString(),
+      receivedAt: o.receivedAt ? o.receivedAt.toISOString() : undefined,
+      items: (byOrder.get(o.id) || []).map((x) => ({
+        inventoryClave: x.purchase_order_items.inventoryClave,
+        descripcion: x.purchase_order_items.descripcion,
+        unidad: x.purchase_order_items.unidad,
+        qty: x.purchase_order_items.qty,
+        unitCostCents: x.purchase_order_items.unitCostCents,
+      })),
+    }));
+  } catch (error) {
+    throw sanitizeDbError('listPurchaseOrdersWithItems', error);
+  }
+}
+
+export async function upsertPurchaseOrder(
+  workspaceId: number,
+  input: UpsertPurchaseOrderInput
+) {
+  try {
+    return await db.transaction(async (tx) => {
+      const createdDate = new Date(input.createdAt);
+      const receivedDate = input.receivedAt ? new Date(input.receivedAt) : null;
+      const [po] = await tx
+        .insert(purchaseOrders)
+        .values({
+          workspaceId,
+          externalId: input.externalId,
+          folio: input.folio,
+          supplierExternalId: input.supplierId ?? null,
+          supplierName: input.supplierName,
+          status: input.status || 'borrador',
+          totalCents: Math.max(0, Math.round(input.totalCents) || 0),
+          notes: input.notes ?? null,
+          createdBy: input.createdBy,
+          receivedBy: input.receivedBy ?? null,
+          createdAt: Number.isNaN(createdDate.getTime()) ? new Date() : createdDate,
+          receivedAt: receivedDate && !Number.isNaN(receivedDate.getTime()) ? receivedDate : null,
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: [purchaseOrders.workspaceId, purchaseOrders.externalId],
+          set: {
+            supplierExternalId: input.supplierId ?? null,
+            supplierName: input.supplierName,
+            status: input.status || 'borrador',
+            totalCents: Math.max(0, Math.round(input.totalCents) || 0),
+            notes: input.notes ?? null,
+            receivedBy: input.receivedBy ?? null,
+            receivedAt: receivedDate && !Number.isNaN(receivedDate.getTime()) ? receivedDate : null,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+
+      await tx.delete(purchaseOrderItems).where(eq(purchaseOrderItems.purchaseOrderId, po.id));
+      if (input.items.length > 0) {
+        await tx.insert(purchaseOrderItems).values(
+          input.items.map((it) => ({
+            purchaseOrderId: po.id,
+            inventoryClave: it.inventoryClave,
+            descripcion: it.descripcion,
+            unidad: it.unidad || 'pza',
+            qty: Math.max(0.001, Number(it.qty) || 0),
+            unitCostCents: Math.max(0, Math.round(it.unitCostCents) || 0),
+          }))
+        );
+      }
+
+      return po;
+    });
+  } catch (error) {
+    throw sanitizeDbError('upsertPurchaseOrder', error);
   }
 }

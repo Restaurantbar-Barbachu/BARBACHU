@@ -7,7 +7,7 @@ import {
   isWeakDefaultPin,
   nextServerPinFailureState,
   verifyPbkdf2Sha256Pin,
-} from './pinCrypto';
+} from './pinCrypto.js';
 import {
   authorizeAndClampDiscount,
   hasPosPermission,
@@ -19,7 +19,7 @@ import {
   type PaymentMethod,
   type RolePermissions,
   type UserRole,
-} from './validators';
+} from './validators.js';
 
 const DATABASE_ID =
   process.env.FIRESTORE_DATABASE_ID || 'ai-studio-barbachu-d5d9c18a-3e30-4f57-83ae-eb37592edf0c';

@@ -4,7 +4,9 @@ import type {
   InventoryItem,
   InventoryMovement,
   ProductRecipe,
+  PurchaseOrder,
   Sale,
+  Supplier,
 } from '../types';
 
 async function sqlFetch<T>(path: string, init: RequestInit = {}): Promise<T | null> {
@@ -192,4 +194,37 @@ export interface SqlProfitabilityReport {
 
 export async function sqlFetchProfitability(days = 30): Promise<SqlProfitabilityReport | null> {
   return sqlFetch<SqlProfitabilityReport>(`/api/sql/reports/profitability?days=${days}`);
+}
+
+export async function sqlFetchSuppliers(): Promise<Supplier[] | null> {
+  const res = await sqlFetch<{ suppliers: Supplier[] }>('/api/sql/suppliers');
+  return res ? res.suppliers : null;
+}
+
+export async function sqlSyncSupplier(supplier: Supplier): Promise<boolean> {
+  const res = await sqlFetch('/api/sql/suppliers', {
+    method: 'POST',
+    body: JSON.stringify(supplier),
+  });
+  return Boolean(res);
+}
+
+export async function sqlDeleteSupplier(id: string): Promise<boolean> {
+  const res = await sqlFetch(`/api/sql/suppliers/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  return Boolean(res);
+}
+
+export async function sqlFetchPurchaseOrders(): Promise<PurchaseOrder[] | null> {
+  const res = await sqlFetch<{ purchaseOrders: PurchaseOrder[] }>('/api/sql/purchase-orders');
+  return res ? res.purchaseOrders : null;
+}
+
+export async function sqlSyncPurchaseOrder(po: PurchaseOrder): Promise<boolean> {
+  const res = await sqlFetch('/api/sql/purchase-orders', {
+    method: 'POST',
+    body: JSON.stringify(po),
+  });
+  return Boolean(res);
 }

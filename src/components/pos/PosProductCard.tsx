@@ -45,15 +45,15 @@ export const PosProductCard: React.FC<PosProductCardProps> = React.memo(
             <span className="prod-price truncate tabular-nums">
               {p.saleEnabled ? formatMoney(p.priceCents) : 'Sin precio'}
             </span>
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {qtyInCart > 0 && (
                 <button
                   type="button"
                   onClick={() => onDecrementByKey(p.key)}
                   aria-label={`Quitar uno de ${p.name}`}
-                  className="w-8 h-8 rounded-lg bg-[#e05252]/20 hover:bg-[#e05252] text-[#e05252] hover:text-white font-bold flex items-center justify-center transition-colors"
+                  className="min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#e05252]/20 hover:bg-[#e05252] text-[#e05252] hover:text-white font-bold flex items-center justify-center active:scale-92 transition-[background-color,color,transform] duration-120"
                 >
-                  <Minus className="w-3.5 h-3.5" />
+                  <Minus className="w-4 h-4" />
                 </button>
               )}
               <button
@@ -61,9 +61,9 @@ export const PosProductCard: React.FC<PosProductCardProps> = React.memo(
                 disabled={!p.saleEnabled}
                 onClick={() => onAddProduct(p)}
                 aria-label={`Sumar uno de ${p.name}`}
-                className="w-8 h-8 rounded-lg bg-[#173c34] hover:bg-[#235449] disabled:opacity-40 text-[#25d366] font-bold flex items-center justify-center text-xs transition-colors"
+                className="min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#173c34] hover:bg-[#235449] disabled:opacity-40 text-[#25d366] font-bold flex items-center justify-center text-xs active:scale-92 transition-[background-color,transform] duration-120"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -73,9 +73,9 @@ export const PosProductCard: React.FC<PosProductCardProps> = React.memo(
               onClick={() => onOpenModifiers(p)}
               aria-label={`Modificar ${p.name}`}
               title="Agregar con modificadores"
-              className="w-full min-h-[34px] px-2 rounded-xl bg-[#c8a84b]/15 hover:bg-[#c8a84b] text-[#e8d090] hover:text-[#0a0a0b] border border-[#c8a84b]/35 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
+              className="w-full min-h-[40px] sm:min-h-[36px] px-2.5 rounded-xl bg-[#c8a84b]/14 hover:bg-[#c8a84b] text-[#e8d090] hover:text-[#0a0a0b] border border-[#c8a84b]/30 text-[11px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.97] transition-[background-color,color,transform] duration-120"
             >
-              <Tag className="w-3 h-3 shrink-0" /> Modificar
+              <Tag className="w-3.5 h-3.5 shrink-0" /> Modificar
             </button>
           )}
         </div>

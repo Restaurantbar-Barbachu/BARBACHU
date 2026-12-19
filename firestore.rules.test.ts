@@ -1,7 +1,7 @@
 /**
  * Phase 0: Payload-First Security TDD Test Suite — Barbachu POS Firestore Rules
  * Verifies the "Dirty Dozen" adversarial payloads and positive invariants
- * defined in security_spec.md against firestore.rules.
+ * defined in docs/security_spec.md against firestore.rules.
  */
 import assert from 'node:assert/strict';
 

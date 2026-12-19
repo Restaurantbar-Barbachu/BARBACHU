@@ -156,6 +156,44 @@ export interface InventoryMovement {
   user: string;
 }
 
+export interface Supplier {
+  id: string;
+  name: string;
+  contactName?: string;
+  phone?: string;
+  email?: string;
+  category: string;
+  leadTimeDays?: number;
+  notes?: string;
+  active: boolean;
+  updatedAt?: string;
+}
+
+export type PurchaseOrderStatus = 'borrador' | 'enviada' | 'recibida' | 'cancelada';
+
+export interface PurchaseOrderItem {
+  inventoryClave: number;
+  descripcion: string;
+  unidad: string;
+  qty: number;
+  unitCostCents: number;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  folio: string;
+  supplierId?: string;
+  supplierName: string;
+  status: PurchaseOrderStatus;
+  items: PurchaseOrderItem[];
+  totalCents: number;
+  notes?: string;
+  createdAt: string;
+  receivedAt?: string;
+  createdBy: string;
+  receivedBy?: string;
+}
+
 export type UserRole = 'admin' | 'caja' | 'mesero' | 'cocina';
 
 export interface RolePermissions {
@@ -294,6 +332,8 @@ export interface FullPosState {
   staffClock: TimeClockRecord[];
   authorizedEmails?: string[];
   recipes?: ProductRecipe[];
+  suppliers?: Supplier[];
+  purchaseOrders?: PurchaseOrder[];
 }
 
 export interface MenuItemData {

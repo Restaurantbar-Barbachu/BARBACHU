@@ -182,6 +182,69 @@ export const inventoryMovements = pgTable(
   ]
 );
 
+export const suppliers = pgTable(
+  'suppliers',
+  {
+    id: serial('id').primaryKey(),
+    workspaceId: integer('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    externalId: text('external_id').notNull(),
+    name: text('name').notNull(),
+    contactName: text('contact_name'),
+    phone: text('phone'),
+    email: text('email'),
+    category: text('category').notNull().default('General'),
+    leadTimeDays: integer('lead_time_days').notNull().default(1),
+    notes: text('notes'),
+    active: boolean('active').notNull().default(true),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('suppliers_workspace_external_id_idx').on(table.workspaceId, table.externalId),
+  ]
+);
+
+export const purchaseOrders = pgTable(
+  'purchase_orders',
+  {
+    id: serial('id').primaryKey(),
+    workspaceId: integer('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    externalId: text('external_id').notNull(),
+    folio: text('folio').notNull(),
+    supplierExternalId: text('supplier_external_id'),
+    supplierName: text('supplier_name').notNull(),
+    status: text('status').notNull().default('borrador'),
+    totalCents: integer('total_cents').notNull().default(0),
+    notes: text('notes'),
+    createdBy: text('created_by').notNull(),
+    receivedBy: text('received_by'),
+    createdAt: timestamp('created_at').notNull(),
+    receivedAt: timestamp('received_at'),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('purchase_orders_workspace_external_id_idx').on(
+      table.workspaceId,
+      table.externalId
+    ),
+  ]
+);
+
+export const purchaseOrderItems = pgTable('purchase_order_items', {
+  id: serial('id').primaryKey(),
+  purchaseOrderId: integer('purchase_order_id')
+    .references(() => purchaseOrders.id, { onDelete: 'cascade' })
+    .notNull(),
+  inventoryClave: integer('inventory_clave').notNull(),
+  descripcion: text('descripcion').notNull(),
+  unidad: text('unidad').notNull().default('pza'),
+  qty: doublePrecision('qty').notNull(),
+  unitCostCents: integer('unit_cost_cents').notNull().default(0),
+});
+
 export const usersRelations = relations(users, ({ one }) => ({
   workspace: one(workspaces, {
     fields: [users.id],
@@ -208,5 +271,16 @@ export const saleItemsRelations = relations(saleItems, ({ one }) => ({
   sale: one(sales, {
     fields: [saleItems.saleId],
     references: [sales.id],
+  }),
+}));
+
+export const purchaseOrdersRelations = relations(purchaseOrders, ({ many }) => ({
+  items: many(purchaseOrderItems),
+}));
+
+export const purchaseOrderItemsRelations = relations(purchaseOrderItems, ({ one }) => ({
+  purchaseOrder: one(purchaseOrders, {
+    fields: [purchaseOrderItems.purchaseOrderId],
+    references: [purchaseOrders.id],
   }),
 }));

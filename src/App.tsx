@@ -1,8 +1,8 @@
 import React, { useState, useEffect, Component, ErrorInfo, ReactNode, Suspense } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { OfflineIndicator, SwUpdateBanner } from './components/PwaControls';
+import { OfflineIndicator, SwUpdateBanner } from './components/common/PwaControls';
 const MenuView = lazyWithRetry(
-  () => import('./components/MenuView').then((m) => ({ default: m.MenuView })),
+  () => import('./components/menu/MenuView').then((m) => ({ default: m.MenuView })),
   'MenuView'
 );
 import {
@@ -27,7 +27,7 @@ import {
 import { clearStaleSwAndCaches, isDynamicImportError, lazyWithRetry } from './utils/lazyWithRetry';
 
 const PosView = lazyWithRetry(
-  () => import('./components/PosView').then((m) => ({ default: m.PosView })),
+  () => import('./components/pos/PosView').then((m) => ({ default: m.PosView })),
   'PosView'
 );
 

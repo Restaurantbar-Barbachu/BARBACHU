@@ -51,7 +51,7 @@ import type {
   SoftProduct,
   UserRole,
 } from '../types';
-import type { PosViewRoute } from '../components/EmployeePinAuthPanel';
+import type { PosViewRoute } from '../components/pos/EmployeePinAuthPanel';
 
 interface UseOrderManagerParams {
   state: FullPosState;
@@ -156,10 +156,34 @@ export function useOrderManager({
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       setIsFlushingQueue(true);
       try {
+        const reconciledNumbers = new Map<string, number>();
         const res = await flushOfflineOrderQueue(
-          (op) => flushQueuedOrderOp(op, firebaseUser),
+          async (op) => {
+            const flushOut = await flushQueuedOrderOp(op, firebaseUser, authorizedEmails);
+            if (typeof flushOut.assignedNumber === 'number' && flushOut.assignedNumber > 0) {
+              reconciledNumbers.set(op.orderId, flushOut.assignedNumber);
+            }
+          },
           { force }
         );
+        if (reconciledNumbers.size > 0) {
+          setState((prev) => {
+            let maxNum = prev.nextOrderNumber;
+            const nextOrders = prev.orders.map((ord) => {
+              const assigned = reconciledNumbers.get(ord.id);
+              if (typeof assigned === 'number' && assigned > 0) {
+                if (assigned + 1 > maxNum) maxNum = assigned + 1;
+                return ord.number === assigned ? ord : { ...ord, number: assigned };
+              }
+              return ord;
+            });
+            return {
+              ...prev,
+              nextOrderNumber: maxNum,
+              orders: nextOrders,
+            };
+          });
+        }
         if (res.synced > 0) {
           notify(
             `${res.synced} comanda${res.synced === 1 ? '' : 's'} sincronizada${res.synced === 1 ? '' : 's'} desde cola local`,
@@ -179,26 +203,43 @@ export function useOrderManager({
         setIsFlushingQueue(false);
       }
     },
-    [firebaseUser, notify]
+    [authorizedEmails, firebaseUser, notify, setState]
   );
 
   useEffect(() => {
     if (!firebaseUser || queuedOps.length === 0) return;
 
-    const triggerFlush = () => {
+    let reconnectRetryTimer: number | null = null;
+    const triggerFlush = (scheduleFollowUp = false) => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       void flushOfflineQueue(true);
-    };
-
-    const handleVisibility = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        triggerFlush();
+      if (scheduleFollowUp && typeof window !== 'undefined') {
+        if (reconnectRetryTimer !== null) window.clearTimeout(reconnectRetryTimer);
+        // Mobile cellular/Wi-Fi handoff can emit 'online' slightly before DNS/TLS settles
+        reconnectRetryTimer = window.setTimeout(() => {
+          if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+            void flushOfflineQueue(true);
+          }
+        }, 2500);
       }
     };
 
+    const handleOnline = () => triggerFlush(true);
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        triggerFlush(false);
+      }
+    };
+    const handleFocusOrPageShow = () => triggerFlush(false);
+    const handleManualRetry = () => triggerFlush(true);
+
     const handleSwMessage = (event: MessageEvent) => {
-      if (event.data && typeof event.data === 'object' && event.data.type === 'FLUSH_OFFLINE_ORDER_QUEUE') {
-        triggerFlush();
+      if (
+        event.data &&
+        typeof event.data === 'object' &&
+        event.data.type === 'FLUSH_OFFLINE_ORDER_QUEUE'
+      ) {
+        triggerFlush(true);
       }
     };
 
@@ -208,7 +249,10 @@ export function useOrderManager({
     }
 
     if (typeof window !== 'undefined') {
-      window.addEventListener('online', triggerFlush);
+      window.addEventListener('online', handleOnline);
+      window.addEventListener('focus', handleFocusOrPageShow);
+      window.addEventListener('pageshow', handleFocusOrPageShow);
+      window.addEventListener('barbachu:request-queue-flush', handleManualRetry);
     }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibility);
@@ -223,13 +267,17 @@ export function useOrderManager({
             if (typeof navigator === 'undefined' || navigator.onLine !== false) {
               void flushOfflineQueue(false);
             }
-          }, 20_000)
+          }, 15_000)
         : null;
 
     return () => {
       if (typeof window !== 'undefined') {
-        window.removeEventListener('online', triggerFlush);
+        window.removeEventListener('online', handleOnline);
+        window.removeEventListener('focus', handleFocusOrPageShow);
+        window.removeEventListener('pageshow', handleFocusOrPageShow);
+        window.removeEventListener('barbachu:request-queue-flush', handleManualRetry);
         if (timer !== null) window.clearInterval(timer);
+        if (reconnectRetryTimer !== null) window.clearTimeout(reconnectRetryTimer);
       }
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);

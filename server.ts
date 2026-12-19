@@ -6,13 +6,18 @@ import pedirHandler from './api/pedir.js';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.js';
 import {
   deleteRecipe,
+  deleteSupplier,
   getOrCreateWorkspaceForUser,
   getProfitabilityReport,
+  listPurchaseOrdersWithItems,
   listRecipesWithIngredients,
+  listSuppliers,
   upsertInventoryBatch,
+  upsertPurchaseOrder,
   upsertRecipe,
   upsertSaleWithItems,
   upsertShift,
+  upsertSupplier,
 } from './src/db/posRepository.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -218,6 +223,119 @@ app.get('/api/sql/reports/profitability', requireAuth, async (req: AuthRequest, 
     res.json(report);
   } catch (error) {
     console.error('GET /api/sql/reports/profitability failed:', error);
+    res.status(500).json({ error: 'Database query failed. Please try again later.' });
+  }
+});
+
+app.get('/api/sql/suppliers', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { workspace } = await getOrCreateWorkspaceForUser(
+      req.user!.uid,
+      req.user!.email ?? ''
+    );
+    const items = await listSuppliers(workspace.id);
+    res.json({ suppliers: items });
+  } catch (error) {
+    console.error('GET /api/sql/suppliers failed:', error);
+    res.status(500).json({ error: 'Database query failed. Please try again later.' });
+  }
+});
+
+app.post('/api/sql/suppliers', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const body = req.body ?? {};
+    const externalId = String(body.id ?? body.externalId ?? '').trim();
+    const name = String(body.name ?? '').trim();
+    if (!externalId || !name) {
+      res.status(400).json({ error: 'id and name are required.' });
+      return;
+    }
+    const { workspace } = await getOrCreateWorkspaceForUser(
+      req.user!.uid,
+      req.user!.email ?? ''
+    );
+    const saved = await upsertSupplier(workspace.id, {
+      externalId,
+      name,
+      contactName: body.contactName ?? null,
+      phone: body.phone ?? null,
+      email: body.email ?? null,
+      category: String(body.category ?? 'General'),
+      leadTimeDays: Number(body.leadTimeDays) || 1,
+      notes: body.notes ?? null,
+      active: body.active !== false,
+    });
+    res.json({ supplier: saved });
+  } catch (error) {
+    console.error('POST /api/sql/suppliers failed:', error);
+    res.status(500).json({ error: 'Database query failed. Please try again later.' });
+  }
+});
+
+app.delete('/api/sql/suppliers/:id', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const externalId = String(req.params.id ?? '').trim();
+    if (!externalId) {
+      res.status(400).json({ error: 'id is required.' });
+      return;
+    }
+    const { workspace } = await getOrCreateWorkspaceForUser(
+      req.user!.uid,
+      req.user!.email ?? ''
+    );
+    const result = await deleteSupplier(workspace.id, externalId);
+    res.json(result);
+  } catch (error) {
+    console.error('DELETE /api/sql/suppliers failed:', error);
+    res.status(500).json({ error: 'Database query failed. Please try again later.' });
+  }
+});
+
+app.get('/api/sql/purchase-orders', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { workspace } = await getOrCreateWorkspaceForUser(
+      req.user!.uid,
+      req.user!.email ?? ''
+    );
+    const items = await listPurchaseOrdersWithItems(workspace.id);
+    res.json({ purchaseOrders: items });
+  } catch (error) {
+    console.error('GET /api/sql/purchase-orders failed:', error);
+    res.status(500).json({ error: 'Database query failed. Please try again later.' });
+  }
+});
+
+app.post('/api/sql/purchase-orders', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const body = req.body ?? {};
+    const externalId = String(body.id ?? body.externalId ?? '').trim();
+    const folio = String(body.folio ?? '').trim();
+    const supplierName = String(body.supplierName ?? '').trim();
+    if (!externalId || !folio || !supplierName) {
+      res.status(400).json({ error: 'id, folio, and supplierName are required.' });
+      return;
+    }
+    const { workspace } = await getOrCreateWorkspaceForUser(
+      req.user!.uid,
+      req.user!.email ?? ''
+    );
+    const saved = await upsertPurchaseOrder(workspace.id, {
+      externalId,
+      folio,
+      supplierId: body.supplierId ?? null,
+      supplierName,
+      status: String(body.status ?? 'borrador'),
+      totalCents: Number(body.totalCents) || 0,
+      notes: body.notes ?? null,
+      createdBy: String(body.createdBy ?? req.user!.email ?? 'Staff'),
+      receivedBy: body.receivedBy ?? null,
+      createdAt: String(body.createdAt ?? new Date().toISOString()),
+      receivedAt: body.receivedAt ?? null,
+      items: Array.isArray(body.items) ? body.items : [],
+    });
+    res.json({ purchaseOrder: saved });
+  } catch (error) {
+    console.error('POST /api/sql/purchase-orders failed:', error);
     res.status(500).json({ error: 'Database query failed. Please try again later.' });
   }
 });

@@ -2371,6 +2371,7 @@ export async function fsSplitOrder(
 
       tx.update(origRef, {
         items: sanitizeOrderItemsForFirestore(updatedOriginal.items),
+        discountCents: Math.max(0, Math.round(Number(updatedOriginal.discountCents) || 0)),
         totalCents: Math.max(0, Math.round(updatedOriginal.totalCents)),
         updatedAt: serverTimestamp(),
       });
@@ -2399,6 +2400,7 @@ export async function fsSplitOrder(
         const batch = writeBatch(db);
         batch.update(origRef, {
           items: sanitizeOrderItemsForFirestore(updatedOriginal.items),
+          discountCents: Math.max(0, Math.round(Number(updatedOriginal.discountCents) || 0)),
           totalCents: Math.max(0, Math.round(updatedOriginal.totalCents)),
           updatedAt: serverTimestamp(),
         });

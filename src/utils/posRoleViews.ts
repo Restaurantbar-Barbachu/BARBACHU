@@ -1,4 +1,4 @@
-import type { PosViewRoute } from '../components/EmployeePinAuthPanel';
+import type { PosViewRoute } from '../components/pos/EmployeePinAuthPanel';
 import type { RolePermissions, UserRole } from '../types';
 
 export interface PosRoleViewCapabilities {

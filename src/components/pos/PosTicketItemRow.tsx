@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { Copy, Edit3, SlidersHorizontal, X } from 'lucide-react';
 import type { OrderItem } from '../../types';
 import { formatMoney } from '../../storage';
-import { SwipeToDeleteRow } from '../SwipeToDeleteRow';
+import { SwipeToDeleteRow } from '../common/SwipeToDeleteRow';
 
 function modifiersTotalCents(item: OrderItem): number {
   const mods = item.modifiers || item.modificadores || [];
@@ -97,18 +97,18 @@ export const PosTicketItemRow: React.FC<PosTicketItemRowProps> = React.memo(
                   type="button"
                   onClick={() => onUpdateQty(targetId, -1)}
                   aria-label={`Restar uno de ${item.name}`}
-                  className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-white font-bold flex items-center justify-center"
+                  className="min-w-[42px] min-h-[42px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-white text-base font-bold flex items-center justify-center active:scale-92 transition-[background-color,transform] duration-120"
                 >
                   −
                 </button>
-                <span className="font-bold text-xs text-white min-w-[20px] text-center tabular-nums">
+                <span className="font-bold text-sm text-white min-w-[22px] text-center tabular-nums">
                   {item.qty}
                 </span>
                 <button
                   type="button"
                   onClick={() => onUpdateQty(targetId, 1)}
                   aria-label={`Sumar uno de ${item.name}`}
-                  className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-white font-bold flex items-center justify-center"
+                  className="min-w-[42px] min-h-[42px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-white text-base font-bold flex items-center justify-center active:scale-92 transition-[background-color,transform] duration-120"
                 >
                   +
                 </button>
@@ -130,9 +130,9 @@ export const PosTicketItemRow: React.FC<PosTicketItemRowProps> = React.memo(
                       onClick={() => onRemoveModifier(targetId, mi)}
                       aria-label={`Quitar modificador ${mod.name}`}
                       title={`Quitar ${mod.name}`}
-                      className="w-6 h-6 rounded-full hover:bg-[#e05252]/30 text-[#e8d090] hover:text-white flex items-center justify-center transition-colors"
+                      className="w-8 h-8 -my-1 rounded-full hover:bg-[#e05252]/30 text-[#e8d090] hover:text-white flex items-center justify-center active:scale-90 transition-colors"
                     >
-                      <X className="w-3 h-3" />
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </span>
                 ))}
@@ -221,38 +221,38 @@ export const PosTicketItemRow: React.FC<PosTicketItemRowProps> = React.memo(
                   type="button"
                   onClick={() => onOpenModifiers(item, index)}
                   title="Modificar extras y preparación"
-                  className="min-h-[30px] px-1.5 py-1 rounded-lg text-[#c8a84b] hover:bg-[#c8a84b]/10 font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                  className="min-h-[38px] sm:min-h-[34px] px-2.5 py-1 rounded-xl text-[#c8a84b] hover:bg-[#c8a84b]/10 font-semibold inline-flex items-center gap-1 whitespace-nowrap active:scale-95 transition-transform"
                 >
-                  <SlidersHorizontal className="w-3 h-3" /> Mods
+                  <SlidersHorizontal className="w-3.5 h-3.5" /> Mods
                 </button>
                 <button
                   type="button"
                   onClick={() => onEditNote(targetId)}
-                  className="min-h-[30px] px-1.5 py-1 rounded-lg text-[rgba(240,230,211,0.72)] hover:text-[#e8d090] hover:bg-white/[0.05] font-semibold whitespace-nowrap"
+                  className="min-h-[38px] sm:min-h-[34px] px-2.5 py-1 rounded-xl text-[rgba(240,230,211,0.75)] hover:text-[#e8d090] hover:bg-white/[0.05] font-semibold whitespace-nowrap active:scale-95 transition-transform"
                 >
                   {item.note ? 'Nota' : '+ Nota'}
                 </button>
                 <button
                   type="button"
                   onClick={toggleEditFields}
-                  className="min-h-[30px] px-1.5 py-1 rounded-lg text-[rgba(240,230,211,0.72)] hover:text-white hover:bg-white/[0.05] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                  className="min-h-[38px] sm:min-h-[34px] px-2.5 py-1 rounded-xl text-[rgba(240,230,211,0.75)] hover:text-white hover:bg-white/[0.05] font-semibold inline-flex items-center gap-1 whitespace-nowrap active:scale-95 transition-transform"
                   title="Editar precio, cantidad o estación"
                 >
-                  <Edit3 className="w-3 h-3" /> Editar
+                  <Edit3 className="w-3.5 h-3.5" /> Editar
                 </button>
                 <button
                   type="button"
                   onClick={() => onDuplicateItem(targetId)}
                   aria-label={`Duplicar ${item.name}`}
-                  className="min-h-[30px] px-1.5 py-1 rounded-lg text-[rgba(240,230,211,0.72)] hover:text-white hover:bg-white/[0.05] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                  className="min-w-[38px] min-h-[38px] sm:min-w-[34px] sm:min-h-[34px] px-2 py-1 rounded-xl text-[rgba(240,230,211,0.75)] hover:text-white hover:bg-white/[0.05] font-semibold inline-flex items-center justify-center whitespace-nowrap active:scale-95 transition-transform"
                   title="Duplicar línea en comanda"
                 >
-                  <Copy className="w-3 h-3" />
+                  <Copy className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onCancelItem(targetId)}
-                  className="min-h-[30px] px-1.5 py-1 rounded-lg text-[#e05252] hover:bg-[#e05252]/10 font-semibold whitespace-nowrap"
+                  className="min-h-[38px] sm:min-h-[34px] px-2.5 py-1 rounded-xl text-[#e05252] hover:bg-[#e05252]/10 font-semibold whitespace-nowrap active:scale-95 transition-transform"
                 >
                   Cancelar
                 </button>

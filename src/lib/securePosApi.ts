@@ -344,18 +344,28 @@ async function runSecureTransaction<T>(
   }
 }
 
-export async function flushQueuedOrderOp(op: QueuedOrderOp, firebaseUser: User): Promise<void> {
-  const emails = op.authorizedEmails || [];
+export async function flushQueuedOrderOp(
+  op: QueuedOrderOp,
+  firebaseUser: User,
+  fallbackAuthorizedEmails: string[] = []
+): Promise<{ assignedNumber?: number }> {
+  const emailSet = new Set<string>();
+  for (const raw of [...(op.authorizedEmails || []), ...fallbackAuthorizedEmails]) {
+    const clean = (raw || '').trim().toLowerCase();
+    if (clean) emailSet.add(clean);
+  }
+  const emails = Array.from(emailSet);
   switch (op.payload.type) {
-    case 'save_order':
-      await fsSaveOrder(
+    case 'save_order': {
+      const assignedNumber = await fsSaveOrder(
         op.payload.order,
         op.payload.isNew,
         firebaseUser,
         emails,
         op.payload.auditEntry
       );
-      return;
+      return { assignedNumber };
+    }
     case 'update_order':
       await fsUpdateOrder(
         op.payload.order,
@@ -363,16 +373,17 @@ export async function flushQueuedOrderOp(op: QueuedOrderOp, firebaseUser: User):
         emails,
         op.payload.auditEntry
       );
-      return;
-    case 'split_order':
-      await fsSplitOrder(
+      return {};
+    case 'split_order': {
+      const assignedNumber = await fsSplitOrder(
         op.payload.originalOrder,
         op.payload.newOrder,
         firebaseUser,
         emails,
         op.payload.auditEntry
       );
-      return;
+      return { assignedNumber };
+    }
     case 'merge_orders':
       await fsMergeOrders(
         op.payload.targetOrder,
@@ -381,7 +392,7 @@ export async function flushQueuedOrderOp(op: QueuedOrderOp, firebaseUser: User):
         emails,
         op.payload.auditEntry
       );
-      return;
+      return {};
     case 'cancel_order':
       await fsCancelOrder(
         {
@@ -406,6 +417,7 @@ export async function flushQueuedOrderOp(op: QueuedOrderOp, firebaseUser: User):
         emails,
         op.payload.auditEntry
       );
+      return {};
   }
 }
 
