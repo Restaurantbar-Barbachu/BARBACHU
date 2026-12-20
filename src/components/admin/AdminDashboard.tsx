@@ -80,6 +80,7 @@ import {
   ModifierGroupsEditor,
   sanitizeGroupsForSave,
 } from './PosCatalogManager';
+import { DishStockAdjustmentPanel } from './DishStockAdjustmentPanel';
 import { verifyRoleHasPosAccess } from '../../utils/posAccessControl';
 import { downloadCsvFile } from '../../utils/csv';
 import { purgeImageCachesOnly, purgeProductDataCachesOnly } from '../../utils/cachePurge';
@@ -146,7 +147,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       : unlockedByAdmin?.name || state.activeUser.name;
 
   // Catalog management state
-  const [catalogSubTab, setCatalogSubTab] = useState<'productos' | 'secciones'>('productos');
+  const [catalogSubTab, setCatalogSubTab] = useState<'productos' | 'secciones' | 'existencias'>('productos');
   const [adminMenuSections, setAdminMenuSections] = useState<MenuSectionConfig[]>([]);
   const [search, setSearch] = useState<string>('');
   const [selectedCat, setSelectedCat] = useState<string>('TODOS');
@@ -1676,6 +1677,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               Secciones del Menú ({availableSections.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setCatalogSubTab('existencias')}
+              className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                catalogSubTab === 'existencias'
+                  ? 'bg-[#c8a84b] text-[#0a0a0b]'
+                  : 'text-[rgba(240,230,211,0.74)] hover:text-white'
+              }`}
+            >
+              Existencias por Platillo
+            </button>
           </div>
 
           {catalogSubTab === 'secciones' ? (
@@ -1686,6 +1698,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               actingAdminName={actingAdminName}
               isAdminAuthorized={isAdminAuthorized}
               sections={adminMenuSections}
+              notify={notify}
+            />
+          ) : catalogSubTab === 'existencias' ? (
+            <DishStockAdjustmentPanel
+              state={state}
+              setState={setState}
+              firebaseUser={firebaseUser}
+              authorizedEmails={authorizedEmails}
+              workspaceOwnerUid={workspaceOwnerUid}
+              actingAdminName={actingAdminName}
+              isAdminAuthorized={isAdminAuthorized}
               notify={notify}
             />
           ) : (

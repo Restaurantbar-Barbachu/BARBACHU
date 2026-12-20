@@ -14,6 +14,7 @@ import {
   collection,
   connectFirestoreEmulator,
   doc,
+  enableNetwork,
   getDocFromServer,
   getDocsFromServer,
   initializeFirestore,
@@ -25,6 +26,7 @@ import {
   terminate,
   where,
   type Firestore,
+  type FirestoreSettings,
 } from 'firebase/firestore';
 import {
   buildFirestoreIndexedDbNames,
@@ -159,11 +161,23 @@ export function getFirestoreConnectionConfig() {
   };
 }
 
+function buildBaseFirestoreSettings(): FirestoreSettings {
+  if (typeof window !== 'undefined' && !isFirebaseEmulatorActive) {
+    // Auto-detect buffering proxies/iframes without forcing aggressive 15s long-poll resets
+    // that trigger Firestore watch-stream assertion failures (ID: ca9 / We: -1) on WebKit/Safari.
+    return {
+      experimentalAutoDetectLongPolling: true,
+    };
+  }
+  return {};
+}
+
 function createResilientFirestore(): Firestore {
+  const baseSettings = buildBaseFirestoreSettings();
   if (activeCacheMode === 'memory') {
     return initializeFirestore(
       app,
-      { localCache: memoryLocalCache() },
+      { ...baseSettings, localCache: memoryLocalCache() },
       configuredDatabaseId
     );
   }
@@ -171,6 +185,7 @@ function createResilientFirestore(): Firestore {
     return initializeFirestore(
       app,
       {
+        ...baseSettings,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -182,7 +197,7 @@ function createResilientFirestore(): Firestore {
     activeCacheMode = 'memory';
     return initializeFirestore(
       app,
-      { localCache: memoryLocalCache() },
+      { ...baseSettings, localCache: memoryLocalCache() },
       configuredDatabaseId
     );
   }
@@ -375,6 +390,31 @@ if (typeof window !== 'undefined') {
     if (isFirestoreInternalAssertionError(event.reason)) {
       event.preventDefault();
       void recoverFromFirestoreInternalError(event.reason);
+    }
+  });
+
+  let sawOfflineEvent = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+  const resumeFirestoreNetwork = () => {
+    if (firestoreTerminated || !isFirebaseConfigured) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      sawOfflineEvent = true;
+      return;
+    }
+    if (!sawOfflineEvent) return;
+    sawOfflineEvent = false;
+    void enableNetwork(db).catch(() => {
+      sawOfflineEvent = true;
+    });
+  };
+
+  window.addEventListener('offline', () => {
+    sawOfflineEvent = true;
+  });
+  window.addEventListener('online', resumeFirestoreNetwork);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && sawOfflineEvent) {
+      resumeFirestoreNetwork();
     }
   });
 }

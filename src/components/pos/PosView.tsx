@@ -3080,6 +3080,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       onEnsureRangeDays={(days) => void ensureSalesHistoryDays(days)}
                       onOpenInventory={() => setView('inventory')}
                       onOpenPos={() => setView('pos')}
+                      onOpenCashier={() => setView('cash')}
                     />
                   </Suspense>
                 </div>
@@ -3323,7 +3324,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       onClearSearch={() => setSearchQuery('')}
                     />
 
-                    <div className="flex-1 w-full min-w-0 p-3.5 sm:p-4 ios-glass-card">
+                    <div className="pos-product-grid-wrap flex-1 w-full min-w-0 p-3 sm:p-4 ios-glass-card">
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs text-[rgba(240,230,211,0.72)]">
                         <span className="font-semibold truncate min-w-0">
                           {searchQuery.trim()

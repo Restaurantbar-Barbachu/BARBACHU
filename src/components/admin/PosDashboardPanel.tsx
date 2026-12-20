@@ -22,6 +22,7 @@ import {
   type InventoryHealthStatus,
 } from '../../utils/dashboardMetrics';
 import type { SalesHistoryCoverageState } from '../../utils/salesWindow';
+import { DailyCashCutSummaryPanel } from '../pos/DailyCashCutSummaryPanel';
 
 interface PosDashboardPanelProps {
   state: FullPosState;
@@ -32,6 +33,7 @@ interface PosDashboardPanelProps {
   onEnsureRangeDays?: (days: number) => void;
   onOpenInventory: () => void;
   onOpenPos: () => void;
+  onOpenCashier?: () => void;
 }
 
 const INVENTORY_STATUS_META: Record<
@@ -127,6 +129,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
   onEnsureRangeDays,
   onOpenInventory,
   onOpenPos,
+  onOpenCashier,
 }) => {
   const [salesMode, setSalesMode] = useState<'daily' | 'hourly'>('daily');
 
@@ -557,6 +560,14 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
           </div>
         ) : null}
       </div>
+      )}
+
+      {canViewFinancials && (
+        <DailyCashCutSummaryPanel
+          state={state}
+          onEnsureRangeDays={onEnsureRangeDays}
+          onOpenCashier={onOpenCashier}
+        />
       )}
     </section>
   );

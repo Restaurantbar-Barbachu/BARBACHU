@@ -75,8 +75,11 @@ export function isOfflineFirestoreProbeError(error: unknown): boolean {
   const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
   return (
     code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
     msg.includes('the client is offline') ||
     msg.includes('client is offline') ||
+    msg.includes('could not reach cloud firestore') ||
+    msg.includes("backend didn't respond") ||
     msg.includes('network error') ||
     msg.includes('failed to fetch')
   );

@@ -39,7 +39,7 @@ export function isFirestoreInternalAssertionError(error: unknown): boolean {
     /INTERNAL ASSERTION FAILED/i.test(msg) ||
     /INTERNAL UNHANDLED ERROR/i.test(msg) ||
     (/FIRESTORE\s*\([^)]+\)/i.test(msg) && /Unexpected state/i.test(msg)) ||
-    /\(ID:\s*(b7de|b815)\)/i.test(msg)
+    /\(ID:\s*(b7de|b815|ca9)\)/i.test(msg)
   );
 }
 

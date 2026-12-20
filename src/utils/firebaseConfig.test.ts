@@ -67,6 +67,13 @@ test('isOfflineFirestoreProbeError detects offline and unavailable Firestore pro
     isOfflineFirestoreProbeError(new Error('Failed to get document because the client is offline.')),
     true
   );
+  assert.equal(
+    isOfflineFirestoreProbeError(
+      new Error("Could not reach Cloud Firestore backend. Backend didn't respond within 10 seconds.")
+    ),
+    true
+  );
+  assert.equal(isOfflineFirestoreProbeError({ code: 'deadline-exceeded', message: 'Timed out' }), true);
   assert.equal(isOfflineFirestoreProbeError({ code: 'unavailable', message: 'Network unavailable' }), true);
   assert.equal(isOfflineFirestoreProbeError({ code: 'permission-denied', message: 'Missing permissions' }), false);
 });

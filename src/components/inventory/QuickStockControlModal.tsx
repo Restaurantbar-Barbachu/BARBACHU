@@ -51,6 +51,23 @@ export const QuickStockControlModal: React.FC<QuickStockControlModalProps> = ({
 
   const soldOutCount = useMemo(() => products.filter((p) => p.soldOut).length, [products]);
 
+  const lowStockProductKeys = useMemo(() => {
+    const set = new Set<string>();
+    const inv = state.inventory || {};
+    for (const recipe of state.recipes || []) {
+      if (!recipe?.productKey) continue;
+      const hasLow = (recipe.ingredients || []).some((ing) => {
+        const item = inv[ing.inventoryClave];
+        if (!item) return false;
+        const stock = Number(item.stock) || 0;
+        const minStock = Number(item.minStock) || 0;
+        return stock <= 0 || (minStock > 0 && stock <= minStock);
+      });
+      if (hasLow) set.add(String(recipe.productKey));
+    }
+    return set;
+  }, [state.recipes, state.inventory]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return products.filter((prod) => {
@@ -60,7 +77,7 @@ export const QuickStockControlModal: React.FC<QuickStockControlModalProps> = ({
         filterMode === 'all' ||
         (filterMode === 'soldOut' && isSoldOut) ||
         (filterMode === 'available' && !isSoldOut && prod.saleEnabled) ||
-        (filterMode === 'lowStock' && false);
+        (filterMode === 'lowStock' && lowStockProductKeys.has(String(prod.key)));
 
       const matchQ =
         !q ||
@@ -70,7 +87,7 @@ export const QuickStockControlModal: React.FC<QuickStockControlModalProps> = ({
 
       return matchCat && matchFilter && matchQ;
     });
-  }, [products, searchQuery, filterMode, categoryFilter]);
+  }, [products, searchQuery, filterMode, categoryFilter, lowStockProductKeys]);
 
   const handleToggleSoldOut = (prod: SoftProduct) => {
     if (state.activeUser?.role !== 'admin') {

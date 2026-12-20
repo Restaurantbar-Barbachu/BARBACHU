@@ -55,7 +55,9 @@ body {
   background: var(--bg) radial-gradient(circle at 20% 30%, rgba(200, 168, 75, 0.04) 1px, transparent 1px) 0 0 / 28px 28px;
   color: var(--cream);
   font: 1rem/1.5 var(--sans);
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   padding-left: var(--left);
   padding-right: var(--right);
   padding-bottom: calc(18px + var(--bot));
@@ -70,7 +72,9 @@ button {
   border: 0;
   cursor: pointer;
   touch-action: manipulation;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
 }
 
 :where(button, a, input, select, textarea, [tabindex]):focus-visible {
@@ -118,7 +122,10 @@ button {
   .ios-glass-modal,
   .pos-sidebar,
   .pos-topbar,
-  .pos-mobile-bar,
+  .pos-mobile-bar-inner,
+  .kds-column,
+  .kds-ticket,
+  .table-tile,
   .sheet {
     background: var(--card) !important;
     backdrop-filter: none !important;
@@ -176,6 +183,7 @@ button {
 /* POS Shell */
 .pos-app {
   display: flex;
+  min-height: 100vh;
   min-height: 100dvh;
   width: 100%;
   background: var(--bg) radial-gradient(circle at 20% 30%, rgba(200, 168, 75, 0.03) 1px, transparent 1px) 0 0 / 28px 28px;
@@ -191,7 +199,7 @@ button {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 16px 12px;
+  padding: calc(16px + var(--top)) 12px calc(16px + var(--bot));
 }
 
 .pos-brand {
@@ -285,7 +293,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: calc(8px + var(--top)) 12px 8px;
+  padding: calc(8px + var(--top)) calc(12px + var(--right)) 8px calc(12px + var(--left));
   background: rgba(16, 16, 18, 0.84);
   backdrop-filter: blur(24px) saturate(185%);
   -webkit-backdrop-filter: blur(24px) saturate(185%);
@@ -309,26 +317,28 @@ button {
 .pos-content {
   flex: 1;
   min-width: 0;
-  padding: 12px 12px calc(108px + var(--bot));
+  padding: 12px 12px calc(104px + var(--bot));
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
 }
 
 @media (min-width: 640px) {
   .pos-topbar {
-    padding: calc(12px + var(--top)) 20px 12px;
+    padding: calc(12px + var(--top)) calc(20px + var(--right)) 12px calc(20px + var(--left));
     min-height: calc(64px + var(--top));
   }
   .pos-topbar h2 {
     font-size: 1.2rem;
   }
   .pos-content {
-    padding: 16px 20px calc(112px + var(--bot));
+    padding: 16px 20px calc(108px + var(--bot));
   }
 }
 
 @media (min-width: 1024px) {
   .pos-topbar {
-    padding: calc(12px + var(--top)) 24px 12px;
+    padding: calc(12px + var(--top)) calc(24px + var(--right)) 12px calc(24px + var(--left));
   }
   .pos-content {
     padding: 20px 24px 88px;
@@ -347,6 +357,8 @@ button {
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 6px;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
 }
 .pos-chips::-webkit-scrollbar {
@@ -355,6 +367,7 @@ button {
 
 .pos-chip {
   flex: none;
+  scroll-snap-align: start;
   min-height: 44px;
   padding: 0 16px;
   border-radius: 999px;
@@ -390,10 +403,15 @@ button {
   font-weight: 700;
 }
 
-/* Product Cards — Responsive Auto-Layout CSS Grid */
+/* Product Cards — Container-Query Responsive Grid */
+.pos-product-grid-wrap {
+  container-type: inline-size;
+  container-name: pos-catalog;
+}
+
 .pos-product-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(142px, 44%, 190px)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr));
   grid-auto-rows: 1fr;
   align-items: stretch;
   gap: 10px;
@@ -401,16 +419,38 @@ button {
   min-width: 0;
 }
 
-@media (min-width: 640px) {
+@container pos-catalog (max-width: 300px) {
   .pos-product-grid {
-    grid-template-columns: repeat(auto-fill, minmax(clamp(164px, 28%, 212px), 1fr));
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+@container pos-catalog (min-width: 301px) {
+  .pos-product-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+@container pos-catalog (min-width: 500px) {
+  .pos-product-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
   }
 }
 
-@media (min-width: 1280px) {
+@container pos-catalog (min-width: 720px) {
   .pos-product-grid {
-    grid-template-columns: repeat(auto-fill, minmax(clamp(172px, 22%, 220px), 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+@container pos-catalog (min-width: 960px) {
+  .pos-product-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 14px;
   }
 }
 
@@ -419,31 +459,54 @@ button {
   height: 100%;
   min-width: 0;
   overflow: hidden;
-  background: linear-gradient(160deg, rgba(200, 168, 75, 0.08), var(--card) 65%);
-  border: 1px solid var(--golddim);
-  border-radius: 18px;
-  padding: 12px 13px;
+  background: linear-gradient(165deg, rgba(200, 168, 75, 0.08), rgba(22, 22, 24, 0.94) 68%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
+  padding: 12px 12px 11px;
   text-align: left;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 128px;
+  min-height: 152px;
   cursor: pointer;
-  transition: border-color 0.15s var(--ease-out), background-color 0.15s var(--ease-out), transform 0.15s var(--ease-out), box-shadow 0.15s var(--ease-out);
-  box-shadow: inset 0 1px 0 var(--edge);
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: border-color 0.16s var(--ease-out), background-color 0.16s var(--ease-out), transform 0.16s var(--ease-out), box-shadow 0.16s var(--ease-out);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.pos-prod-card:focus-within {
+  border-color: rgba(232, 208, 144, 0.58);
+}
+
+@media (min-width: 640px) {
+  .pos-prod-card {
+    padding: 13px 14px 12px;
+    min-height: 156px;
+  }
+}
+
+.pos-prod-card.is-selected {
+  border-color: rgba(200, 168, 75, 0.85);
+  background: linear-gradient(165deg, rgba(200, 168, 75, 0.16), rgba(23, 60, 52, 0.34) 55%, rgba(22, 22, 24, 0.96) 100%);
+  box-shadow: 0 0 0 1px rgba(200, 168, 75, 0.28), 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(232, 208, 144, 0.16);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .pos-prod-card:hover:not(:disabled) {
-    border-color: var(--gold);
-    background: linear-gradient(160deg, rgba(200, 168, 75, 0.18), var(--card2) 65%);
+    border-color: rgba(200, 168, 75, 0.72);
+    background: linear-gradient(165deg, rgba(200, 168, 75, 0.16), var(--card2) 68%);
     transform: translateY(-2px);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+  .pos-prod-card.is-selected:hover:not(:disabled) {
+    border-color: var(--goldb);
   }
 }
 
 .pos-prod-card:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.985);
 }
 
 .pos-prod-card:disabled {
@@ -458,10 +521,10 @@ button {
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-size: 11px;
-  color: var(--dim);
+  color: rgba(240, 230, 211, 0.62);
   font-weight: 600;
   margin-bottom: 4px;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
@@ -472,16 +535,22 @@ button {
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font: 600 0.9rem/1.25 var(--serif);
+  text-wrap: balance;
+  font: 600 0.92rem/1.25 var(--serif);
   color: var(--cream);
-  margin-bottom: 6px;
 }
 
 .pos-prod-card .prod-price {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--goldb);
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.pos-prod-card .prod-add-label {
+  font-size: 12px;
+  letter-spacing: -0.01em;
 }
 
 /* KDS Kanban Board */
@@ -543,8 +612,11 @@ button {
   background: rgba(31, 31, 34, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 18px;
-  padding: 14px;
+  padding: 15px;
   margin-bottom: 12px;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
@@ -649,16 +721,20 @@ button {
   max-height: 88dvh;
   border: 0;
   border-radius: 28px 28px 0 0;
-  padding: 0;
+  padding: 0 0 var(--bot);
   color: var(--cream);
-  background: var(--mat);
+  background: var(--mat-deep);
   backdrop-filter: blur(28px) saturate(180%);
   -webkit-backdrop-filter: blur(28px) saturate(180%);
-  box-shadow: inset 0 1px 0 var(--edge);
-  overflow: visible;
+  box-shadow: 0 -8px 36px rgba(0, 0, 0, 0.46), inset 0 1px 0 var(--edge);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
 }
 .sheet::backdrop {
   background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 /* Receipt Print Styling */
@@ -698,7 +774,6 @@ button {
   }
   .pos-app {
     flex-direction: column;
-    padding-bottom: calc(84px + var(--bot));
   }
   .pos-sidebar {
     display: none;
@@ -710,7 +785,7 @@ button {
     left: 0;
     right: 0;
     z-index: 50;
-    padding: 0 calc(10px + var(--right)) calc(6px + var(--bot)) calc(10px + var(--left));
+    padding: 0 calc(10px + var(--right)) calc(8px + var(--bot)) calc(10px + var(--left));
     pointer-events: none;
   }
   .pos-mobile-bar-inner {
@@ -719,12 +794,15 @@ button {
     align-items: stretch;
     gap: 2px;
     padding: 5px;
-    border-radius: 22px;
-    background: rgba(18, 18, 20, 0.86);
-    backdrop-filter: blur(28px) saturate(195%);
-    -webkit-backdrop-filter: blur(28px) saturate(195%);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    width: 100%;
+    max-width: 560px;
+    margin: 0 auto;
+    border-radius: 26px;
+    background: rgba(20, 20, 22, 0.78);
+    backdrop-filter: blur(32px) saturate(200%);
+    -webkit-backdrop-filter: blur(32px) saturate(200%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 14px 38px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   }
   .pos-mobile-btn {
     display: flex;
@@ -736,17 +814,31 @@ button {
     font-size: 10.5px;
     font-weight: 600;
     letter-spacing: -0.01em;
-    color: rgba(240, 230, 211, 0.66);
+    color: rgba(240, 230, 211, 0.68);
     background: transparent;
     border: 0;
-    border-radius: 16px;
+    border-radius: 21px;
     padding: 6px 4px;
     white-space: nowrap;
     cursor: pointer;
     touch-action: manipulation;
-    transition: color 0.16s var(--ease-out);
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    transition: color 0.16s var(--ease-out), transform 0.14s var(--ease-out);
   }
   .pos-mobile-btn.active {
     color: var(--goldb);
+  }
+}
+
+@media (max-width: 1023px) and (max-height: 500px) {
+  .pos-mobile-bar {
+    padding-bottom: calc(4px + var(--bot));
+  }
+  .pos-mobile-btn {
+    min-height: 44px;
+    padding: 4px 4px;
+    gap: 2px;
   }
 }

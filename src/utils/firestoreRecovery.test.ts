@@ -25,6 +25,12 @@ test('isFirestoreInternalAssertionError detects raw SDK b7de/b815 and JSON-wrapp
   );
   assert.equal(
     isFirestoreInternalAssertionError(
+      'FIRESTORE (13.4.0) INTERNAL ASSERTION FAILED: Unexpected state (ID: ca9) CONTEXT: {"We":-1,"targetId":1068}'
+    ),
+    true
+  );
+  assert.equal(
+    isFirestoreInternalAssertionError(
       new Error(
         JSON.stringify({
           error: 'FIRESTORE (13.4.0) INTERNAL ASSERTION FAILED: Unexpected state (ID: b815)',

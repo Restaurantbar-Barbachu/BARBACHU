@@ -105,7 +105,7 @@ export const PosMobileBottomBar: React.FC<PosMobileBottomBarProps> = React.memo(
                   <motion.span
                     layoutId="pos-mobile-active-indicator"
                     transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                    className="absolute inset-0.5 rounded-[14px] bg-[#c8a84b]/16 border border-[#c8a84b]/30 pointer-events-none"
+                    className="absolute inset-0 rounded-[20px] bg-[#c8a84b]/16 border border-[#c8a84b]/30 shadow-[inset_0_1px_0_rgba(232,208,144,0.18)] pointer-events-none"
                     aria-hidden="true"
                   />
                 )}
