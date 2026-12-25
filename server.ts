@@ -377,7 +377,7 @@ async function startServer() {
         req.path.startsWith('/assets/') ||
         /\.(?:js|mjs|cjs|css|map|wasm)$/i.test(req.path)
       ) {
-        return res.status(404).type('text/plain').send(`Asset not found: ${req.path}`);
+        return res.status(404).type('text/plain').send('Asset not found');
       }
       const indexPath = path.join(resolvedDistPath, 'index.html');
       if (fs.existsSync(indexPath)) {

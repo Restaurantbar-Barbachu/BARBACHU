@@ -2,6 +2,7 @@ import { relations } from 'drizzle-orm';
 import {
   boolean,
   doublePrecision,
+  index,
   integer,
   pgTable,
   serial,
@@ -68,17 +69,21 @@ export const recipes = pgTable(
   ]
 );
 
-export const recipeIngredients = pgTable('recipe_ingredients', {
-  id: serial('id').primaryKey(),
-  recipeId: integer('recipe_id')
-    .references(() => recipes.id, { onDelete: 'cascade' })
-    .notNull(),
-  inventoryClave: integer('inventory_clave').notNull(),
-  inventoryName: text('inventory_name').notNull(),
-  qty: doublePrecision('qty').notNull(),
-  unidad: text('unidad').notNull().default('pza'),
-  unitCostCents: integer('unit_cost_cents').notNull().default(0),
-});
+export const recipeIngredients = pgTable(
+  'recipe_ingredients',
+  {
+    id: serial('id').primaryKey(),
+    recipeId: integer('recipe_id')
+      .references(() => recipes.id, { onDelete: 'cascade' })
+      .notNull(),
+    inventoryClave: integer('inventory_clave').notNull(),
+    inventoryName: text('inventory_name').notNull(),
+    qty: doublePrecision('qty').notNull(),
+    unidad: text('unidad').notNull().default('pza'),
+    unitCostCents: integer('unit_cost_cents').notNull().default(0),
+  },
+  (table) => [index('recipe_ingredients_recipe_id_idx').on(table.recipeId)]
+);
 
 export const shifts = pgTable(
   'shifts',
@@ -140,22 +145,27 @@ export const sales = pgTable(
   },
   (table) => [
     uniqueIndex('sales_workspace_external_id_idx').on(table.workspaceId, table.externalId),
+    index('sales_workspace_paid_at_idx').on(table.workspaceId, table.paidAt),
   ]
 );
 
-export const saleItems = pgTable('sale_items', {
-  id: serial('id').primaryKey(),
-  saleId: integer('sale_id')
-    .references(() => sales.id, { onDelete: 'cascade' })
-    .notNull(),
-  productKey: text('product_key').notNull(),
-  productName: text('product_name').notNull(),
-  station: text('station').notNull().default('cocina'),
-  qty: integer('qty').notNull().default(1),
-  unitPriceCents: integer('unit_price_cents').notNull().default(0),
-  lineTotalCents: integer('line_total_cents').notNull().default(0),
-  recipeCostCents: integer('recipe_cost_cents').notNull().default(0),
-});
+export const saleItems = pgTable(
+  'sale_items',
+  {
+    id: serial('id').primaryKey(),
+    saleId: integer('sale_id')
+      .references(() => sales.id, { onDelete: 'cascade' })
+      .notNull(),
+    productKey: text('product_key').notNull(),
+    productName: text('product_name').notNull(),
+    station: text('station').notNull().default('cocina'),
+    qty: integer('qty').notNull().default(1),
+    unitPriceCents: integer('unit_price_cents').notNull().default(0),
+    lineTotalCents: integer('line_total_cents').notNull().default(0),
+    recipeCostCents: integer('recipe_cost_cents').notNull().default(0),
+  },
+  (table) => [index('sale_items_sale_id_idx').on(table.saleId)]
+);
 
 export const inventoryMovements = pgTable(
   'inventory_movements',
@@ -230,20 +240,25 @@ export const purchaseOrders = pgTable(
       table.workspaceId,
       table.externalId
     ),
+    index('purchase_orders_workspace_created_at_idx').on(table.workspaceId, table.createdAt),
   ]
 );
 
-export const purchaseOrderItems = pgTable('purchase_order_items', {
-  id: serial('id').primaryKey(),
-  purchaseOrderId: integer('purchase_order_id')
-    .references(() => purchaseOrders.id, { onDelete: 'cascade' })
-    .notNull(),
-  inventoryClave: integer('inventory_clave').notNull(),
-  descripcion: text('descripcion').notNull(),
-  unidad: text('unidad').notNull().default('pza'),
-  qty: doublePrecision('qty').notNull(),
-  unitCostCents: integer('unit_cost_cents').notNull().default(0),
-});
+export const purchaseOrderItems = pgTable(
+  'purchase_order_items',
+  {
+    id: serial('id').primaryKey(),
+    purchaseOrderId: integer('purchase_order_id')
+      .references(() => purchaseOrders.id, { onDelete: 'cascade' })
+      .notNull(),
+    inventoryClave: integer('inventory_clave').notNull(),
+    descripcion: text('descripcion').notNull(),
+    unidad: text('unidad').notNull().default('pza'),
+    qty: doublePrecision('qty').notNull(),
+    unitCostCents: integer('unit_cost_cents').notNull().default(0),
+  },
+  (table) => [index('purchase_order_items_order_id_idx').on(table.purchaseOrderId)]
+);
 
 export const usersRelations = relations(users, ({ one }) => ({
   workspace: one(workspaces, {

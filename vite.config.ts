@@ -216,7 +216,7 @@ export default defineConfig({
       output: {
         manualChunks(id: string) {
           if (!id.includes('node_modules')) return undefined;
-          if (/[/\\]node_modules[/\\](?:react|react-dom|scheduler)[/\\]/.test(id)) {
+          if (/[/\\]node_modules[/\\](?:react|react-dom|react-is|scheduler)[/\\]/.test(id)) {
             return 'react-vendor';
           }
           if (/[/\\]node_modules[/\\](?:firebase|@firebase)[/\\]/.test(id)) {
@@ -224,9 +224,6 @@ export default defineConfig({
           }
           if (/[/\\]node_modules[/\\]framer-motion[/\\]/.test(id)) {
             return 'motion';
-          }
-          if (/[/\\]node_modules[/\\](?:recharts|d3-|victory-vendor)/.test(id)) {
-            return 'charts';
           }
           if (/[/\\]node_modules[/\\]@capacitor[/\\]/.test(id)) {
             return 'capacitor';

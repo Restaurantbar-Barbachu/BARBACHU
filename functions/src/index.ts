@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https';
@@ -131,8 +132,12 @@ function mapValidationError(err: unknown): never {
   if (err instanceof ValidationRuleError) {
     throw new HttpsError(err.code, err.message);
   }
-  const msg = err instanceof Error ? err.message : 'Error interno de validación en el servidor.';
-  throw new HttpsError('internal', msg);
+  console.error('Unexpected Cloud Function error:', err);
+  throw new HttpsError('internal', 'Error interno de validación en el servidor.');
+}
+
+function createAuditId(): string {
+  return `aud-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
 }
 
 export const verifyEmployeePin = onCall({ region: 'us-central1' }, async (request) => {
@@ -149,98 +154,119 @@ export const verifyEmployeePin = onCall({ region: 'us-central1' }, async (reques
     const attemptRef = db.doc(`pin_attempts/${staffId}`);
     const staffRef = db.doc(`staff_users/${staffId}`);
 
-    const [attemptSnap, staffSnap] = await Promise.all([attemptRef.get(), staffRef.get()]);
-    const nowMs = Date.now();
-    const lockStatus = evaluateServerPinLockout(attemptSnap.data(), nowMs);
-    if (lockStatus.blocked) {
-      const waitSec = Math.max(1, Math.ceil(lockStatus.remainingMs / 1000));
-      throw new HttpsError(
-        'resource-exhausted',
-        `PIN bloqueado temporalmente por intentos fallidos. Espera ${waitSec}s.`
+    const txOutcome = await db.runTransaction(async (tx) => {
+      const [attemptSnap, staffSnap] = await Promise.all([tx.get(attemptRef), tx.get(staffRef)]);
+      const nowMs = Date.now();
+      const lockStatus = evaluateServerPinLockout(attemptSnap.data(), nowMs);
+      if (lockStatus.blocked) {
+        const waitSec = Math.max(1, Math.ceil(lockStatus.remainingMs / 1000));
+        return {
+          ok: false as const,
+          code: 'resource-exhausted' as const,
+          message: `PIN bloqueado temporalmente por intentos fallidos. Espera ${waitSec}s.`,
+        };
+      }
+
+      if (!staffSnap.exists) {
+        return {
+          ok: false as const,
+          code: 'not-found' as const,
+          message: 'Empleado no encontrado en el directorio.',
+        };
+      }
+
+      const staff = staffSnap.data() || {};
+      const pinValid = verifyPbkdf2Sha256Pin(
+        pin,
+        typeof staff.pinHash === 'string' ? staff.pinHash : null
       );
-    }
 
-    if (!staffSnap.exists) {
-      throw new HttpsError('not-found', 'Empleado no encontrado en el directorio.');
-    }
+      if (!pinValid) {
+        const { nextRecord, status } = nextServerPinFailureState(attemptSnap.data(), nowMs);
+        tx.set(
+          attemptRef,
+          {
+            ...nextRecord,
+            staffId,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+        if (status.blocked) {
+          const waitSec = Math.max(1, Math.ceil(status.remainingMs / 1000));
+          return {
+            ok: false as const,
+            code: 'resource-exhausted' as const,
+            message: `Demasiados intentos fallidos. Bloqueado ${waitSec}s.`,
+          };
+        }
+        return {
+          ok: false as const,
+          code: 'permission-denied' as const,
+          message: `PIN incorrecto. Intentos restantes: ${status.attemptsLeft}.`,
+        };
+      }
 
-    const staff = staffSnap.data() || {};
-    const pinValid = verifyPbkdf2Sha256Pin(pin, typeof staff.pinHash === 'string' ? staff.pinHash : null);
+      const staffRoleRaw = String(staff.role || 'mesero');
+      const staffRole: UserRole =
+        staffRoleRaw === 'admin' ||
+        staffRoleRaw === 'caja' ||
+        staffRoleRaw === 'mesero' ||
+        staffRoleRaw === 'cocina'
+          ? staffRoleRaw
+          : 'mesero';
 
-    if (!pinValid) {
-      const { nextRecord, status } = nextServerPinFailureState(attemptSnap.data(), nowMs);
-      await attemptRef.set(
+      if (staffRole !== 'admin' && caller.permissionsMatrix[staffRole]?.['acceso-pos'] === false) {
+        return {
+          ok: false as const,
+          code: 'permission-denied' as const,
+          message: `El rol ${staffRole.toUpperCase()} no tiene permiso "acceso-pos".`,
+        };
+      }
+
+      tx.set(
+        attemptRef,
         {
-          ...nextRecord,
+          failures: 0,
+          lockoutLevel: 0,
+          lockedUntilMs: 0,
           staffId,
           updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true }
       );
-      if (status.blocked) {
-        const waitSec = Math.max(1, Math.ceil(status.remainingMs / 1000));
-        throw new HttpsError(
-          'resource-exhausted',
-          `Demasiados intentos fallidos. Bloqueado ${waitSec}s.`
-        );
-      }
-      throw new HttpsError(
-        'permission-denied',
-        `PIN incorrecto. Intentos restantes: ${status.attemptsLeft}.`
-      );
-    }
 
-    const staffRoleRaw = String(staff.role || 'mesero');
-    const staffRole: UserRole =
-      staffRoleRaw === 'admin' ||
-      staffRoleRaw === 'caja' ||
-      staffRoleRaw === 'mesero' ||
-      staffRoleRaw === 'cocina'
-        ? staffRoleRaw
-        : 'mesero';
+      const auditId = createAuditId();
+      tx.set(db.doc(`audit_logs/${auditId}`), {
+        id: auditId,
+        at: new Date().toISOString(),
+        user: String(staff.name || caller.displayName),
+        action: 'Acceso empleado verificado (Cloud Function)',
+        detail: `${String(staff.name || staffId)} (${staffRole.toUpperCase()}) autenticado en servidor`,
+        ownerUid: caller.uid,
+        authorizedEmails: caller.authorizedEmails,
+      });
 
-    if (staffRole !== 'admin' && caller.permissionsMatrix[staffRole]?.['acceso-pos'] === false) {
-      throw new HttpsError(
-        'permission-denied',
-        `El rol ${staffRole.toUpperCase()} no tiene permiso "acceso-pos".`
-      );
-    }
-
-    await attemptRef.set(
-      {
-        failures: 0,
-        lockoutLevel: 0,
-        lockedUntilMs: 0,
-        staffId,
-        updatedAt: FieldValue.serverTimestamp(),
-      },
-      { merge: true }
-    );
-
-    const auditId = `aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    await db.doc(`audit_logs/${auditId}`).set({
-      id: auditId,
-      at: new Date().toISOString(),
-      user: String(staff.name || caller.displayName),
-      action: 'Acceso empleado verificado (Cloud Function)',
-      detail: `${String(staff.name || staffId)} (${staffRole.toUpperCase()}) autenticado en servidor`,
-      ownerUid: caller.uid,
-      authorizedEmails: caller.authorizedEmails,
+      return {
+        ok: true as const,
+        user: {
+          id: String(staff.id || staffId),
+          name: String(staff.name || ''),
+          role: staffRole,
+          avatar: String(staff.avatar || 'ST'),
+          area: String(staff.area || 'General'),
+          email: typeof staff.email === 'string' ? staff.email : undefined,
+          pin: '****',
+          mustChangePin: Boolean(staff.mustChangePin || isWeakDefaultPin(pin)),
+        },
+      };
     });
 
-    return {
-      ok: true,
-      user: {
-        id: String(staff.id || staffId),
-        name: String(staff.name || ''),
-        role: staffRole,
-        avatar: String(staff.avatar || 'ST'),
-        area: String(staff.area || 'General'),
-        email: typeof staff.email === 'string' ? staff.email : undefined,
-        pin: '****',
-        mustChangePin: Boolean(staff.mustChangePin || isWeakDefaultPin(pin)),
-      },
-    };
+    if (!txOutcome.ok) {
+      throw new HttpsError(txOutcome.code, txOutcome.message);
+    }
+
+    return { ok: true, user: txOutcome.user };
   } catch (err) {
     mapValidationError(err);
   }
@@ -361,7 +387,7 @@ export const validateAndSaveOrder = onCall({ region: 'us-central1' }, async (req
         tx.update(ordRef, orderDoc);
       }
 
-      const auditId = `aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const auditId = createAuditId();
       tx.set(db.doc(`audit_logs/${auditId}`), {
         id: auditId,
         at: new Date().toISOString(),
@@ -537,7 +563,7 @@ export const validateAndClosePayment = onCall({ region: 'us-central1' }, async (
         });
       }
 
-      const auditId = `aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const auditId = createAuditId();
       tx.set(db.doc(`audit_logs/${auditId}`), {
         id: auditId,
         at: new Date().toISOString(),

@@ -371,21 +371,29 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     const lockMins = Number(state.config.autoLockMinutes || state.deviceConfig?.autoLockMinutes || 0);
     if (!firebaseUser || lockMins <= 0 || isSessionLocked) return;
 
-    let timeoutId: number;
-    const resetTimer = () => {
-      window.clearTimeout(timeoutId);
+    let timeoutId: number | undefined;
+    let lastResetMs = 0;
+    const scheduleLock = () => {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
       timeoutId = window.setTimeout(() => {
         setIsSessionLocked(true);
         setPinPadMode('unlock');
       }, lockMins * 60 * 1000);
     };
+    const resetTimer = () => {
+      const now = Date.now();
+      if (now - lastResetMs < 1000) return;
+      lastResetMs = now;
+      scheduleLock();
+    };
 
     const events: (keyof WindowEventMap)[] = ['mousemove', 'mousedown', 'keydown', 'touchstart'];
     events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
-    resetTimer();
+    lastResetMs = Date.now();
+    scheduleLock();
 
     return () => {
-      window.clearTimeout(timeoutId);
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
       events.forEach((ev) => window.removeEventListener(ev, resetTimer));
     };
   }, [firebaseUser, state.config.autoLockMinutes, state.deviceConfig?.autoLockMinutes, isSessionLocked, state.activeUser]);
@@ -756,7 +764,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const authorizedEmailsRef = React.useRef<string[]>(authorizedEmails);
   authorizedEmailsRef.current = authorizedEmails;
 
-  // Live terminal presence heartbeat (every 45s while connected, debounced on mount for StrictMode)
+  // Live terminal presence heartbeat (every 120s while connected, debounced on mount for StrictMode)
   useEffect(() => {
     const activeUser = firebaseUserRef.current;
     if (!authReady || !activeUser || !firebaseUserUid || !workspaceAuthorized || !posAccessAllowed) return;
