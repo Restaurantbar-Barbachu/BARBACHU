@@ -18,7 +18,7 @@
     "@capacitor/android": "9.1.1",
     "@capacitor/app": "8.1.2",
     "@capacitor/core": "9.2.0",
-    "@capacitor/splash-screen": "8.0.2",
+    "@capacitor/splash-screen": "9.0.3",
     "@capacitor/status-bar": "9.0.2",
     "@types/pg": "^8.23.1",
     "dotenv": "^18.0.10",
