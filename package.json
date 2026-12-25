@@ -28,7 +28,7 @@
     "firebase": "^13.4.0",
     "firebase-admin": "^14.7.0",
     "framer-motion": "^15.0.2",
-    "lucide-react": "^1.90.0",
+    "lucide-react": "^1.94.0",
     "pg": "^8.23.1",
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
