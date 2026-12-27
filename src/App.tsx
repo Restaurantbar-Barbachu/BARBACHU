@@ -127,7 +127,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
         : 'generic';
 
       return (
-        <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex items-center justify-center p-6 overflow-hidden">
+        <div className="min-h-dvh bg-surface-bg text-label-primary flex items-center justify-center p-6 overflow-hidden">
           <AnimatePresence mode="wait">
             {!this.state.isExiting && (
               <motion.div
@@ -139,17 +139,17 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -14, scale: 0.96 }}
                 transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                className="max-w-md w-full bg-[#16191f] border border-[#d4af37]/40 rounded-2xl p-6 text-center shadow-2xl space-y-4"
+                className="max-w-md w-full bg-surface-elevated border border-accent/40 rounded-card p-6 text-center shadow-2xl space-y-4"
               >
                 <motion.div
                   initial={{ scale: 0.8, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
                   transition={{ duration: 0.24, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
-                  className="w-12 h-12 mx-auto rounded-full bg-[#e05252]/20 text-[#e05252] flex items-center justify-center text-2xl font-bold"
+                  className="w-12 h-12 mx-auto rounded-full bg-danger/20 text-danger flex items-center justify-center text-2xl font-bold"
                 >
                   !
                 </motion.div>
-                <h2 id="error-boundary-title" className="font-serif font-bold text-xl text-white">
+                <h2 id="error-boundary-title" className="font-serif font-bold text-title text-label-primary">
                   Barbachu POS · Recuperación
                 </h2>
                 <AnimatePresence mode="wait">
@@ -161,52 +161,52 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
                     transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                   >
                     {isInternalFsCrash ? (
-                      <div className="space-y-2 text-left bg-[#1e222b] border border-[#2a2f3a] rounded-xl p-3.5">
-                        <p className="text-xs font-semibold text-[#eed889]">
+                      <div className="space-y-2 text-left bg-surface-elevated-2 border border-separator-strong rounded-inner p-3.5">
+                        <p className="text-footnote font-semibold text-accent-bright">
                           Se detectó un conflicto en la caché local de sincronización.
                         </p>
-                        <p className="text-xs text-[#8b92a0]">
+                        <p className="text-footnote text-label-secondary">
                           Puedes reparar la caché local sin perder los pedidos guardados en Cloud Firestore.
                         </p>
-                        <div className="p-2.5 bg-[#12151b] rounded-lg font-mono text-[11px] text-gray-300 break-words max-h-24 overflow-auto">
+                        <div className="p-2.5 bg-surface-grouped rounded-lg font-mono text-caption text-label-primary/90 break-words max-h-24 overflow-auto">
                           {parsedFsError?.error || rawMsg || 'INTERNAL ASSERTION FAILED'}
                         </div>
                       </div>
                     ) : isChunkError ? (
-                      <div className="space-y-2 text-left bg-[#1e222b] border border-[#2a2f3a] rounded-xl p-3.5">
-                        <p className="text-xs font-semibold text-[#eed889]">
+                      <div className="space-y-2 text-left bg-surface-elevated-2 border border-separator-strong rounded-inner p-3.5">
+                        <p className="text-footnote font-semibold text-accent-bright">
                           Hay una nueva versión disponible o expiró un módulo en caché.
                         </p>
-                        <p className="text-xs text-[#8b92a0]">
+                        <p className="text-footnote text-label-secondary">
                           Al recargar se limpiará la caché temporal del navegador para cargar los archivos actualizados.
                         </p>
                       </div>
                     ) : parsedFsError ? (
-                      <div className="space-y-2 text-left bg-[#1e222b] border border-[#2a2f3a] rounded-xl p-3.5">
-                        <div className="flex items-center justify-between text-xs uppercase tracking-wider text-[#8b92a0]">
-                          <span>Error de Permisos / Sincronización</span>
-                          <span className="font-mono text-[#d4af37]">{parsedFsError.operationType || 'read/write'}</span>
+                      <div className="space-y-2 text-left bg-surface-elevated-2 border border-separator-strong rounded-inner p-3.5">
+                        <div className="flex items-center justify-between text-footnote text-label-secondary">
+                          <span className="font-semibold">Error de Permisos / Sincronización</span>
+                          <span className="font-mono text-accent">{parsedFsError.operationType || 'read/write'}</span>
                         </div>
                         {parsedFsError.path && (
-                          <p className="text-xs font-mono text-gray-300 break-all">
+                          <p className="text-footnote font-mono text-label-primary/90 break-all">
                             Ruta: {parsedFsError.path}
                           </p>
                         )}
                         {parsedFsError.authInfo?.email && (
-                          <p className="text-xs text-[#8b92a0] break-all">
+                          <p className="text-footnote text-label-secondary break-all">
                             Cuenta: {parsedFsError.authInfo.email}
                           </p>
                         )}
-                        <p className="text-xs text-[#eed889] break-words">
+                        <p className="text-footnote text-accent-bright break-words">
                           {parsedFsError.error || 'No fue posible completar la operación en Firestore.'}
                         </p>
                       </div>
                     ) : (
                       <div className="space-y-3">
-                        <p className="text-xs text-[#8b92a0]">
+                        <p className="text-footnote text-label-secondary">
                           Se detectó una interrupción temporal en la interfaz (por ejemplo, traducción automática del navegador o recarga de nodo).
                         </p>
-                        <div className="p-3 bg-[#1e222b] rounded-xl text-left font-mono text-xs text-[#eed889] break-words max-h-28 overflow-auto">
+                        <div className="p-3 bg-surface-elevated-2 rounded-inner text-left font-mono text-footnote text-accent-bright break-words max-h-28 overflow-auto">
                           {rawMsg || 'Error de sincronización'}
                         </div>
                       </div>
@@ -224,7 +224,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
                       transition={{ duration: 0.18, ease: 'easeOut' }}
                       className="overflow-hidden"
                     >
-                      <p className="text-xs text-[#eed889] bg-[#c8a84b]/10 border border-[#c8a84b]/25 rounded-lg px-3 py-2">
+                      <p className="text-footnote text-accent-bright bg-accent/10 border border-accent/25 rounded-lg px-3 py-2">
                         Limpiando caché y preparando reinicio seguro del POS...
                       </p>
                     </motion.div>
@@ -236,7 +236,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
                     type="button"
                     disabled={this.state.resetting}
                     onClick={() => void this.handleReset(false)}
-                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#d4af37] to-[#eed889] text-black font-bold text-xs uppercase tracking-wider hover:opacity-95 shadow-lg disabled:opacity-60 transition-opacity"
+                    className="w-full min-h-[44px] py-2.5 px-4 rounded-inner bg-accent hover:bg-accent-bright text-label-inverse font-bold text-footnote tracking-wide shadow-lg disabled:opacity-60 transition-colors"
                   >
                     {this.state.resetting
                       ? 'Reparando caché...'
@@ -251,7 +251,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
                       type="button"
                       disabled={this.state.resetting}
                       onClick={() => void this.handleReset(true)}
-                      className="w-full py-2 px-4 rounded-xl border border-[#2a2f3a] bg-[#1e222b] text-[#f0e6d3] font-semibold text-xs hover:bg-[#252a35] transition-colors disabled:opacity-60"
+                      className="w-full min-h-[44px] py-2 px-4 rounded-inner border border-separator-strong bg-surface-elevated-2 text-label-primary font-semibold text-footnote hover:bg-surface-elevated-2/80 transition-colors disabled:opacity-60"
                     >
                       Iniciar en Modo Seguro (sin caché local)
                     </button>
@@ -268,7 +268,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
                           }));
                         }
                       }}
-                      className="w-full py-2 px-4 rounded-xl border border-white/10 bg-transparent text-[#8b92a0] hover:text-[#f0e6d3] font-medium text-xs transition-colors disabled:opacity-60"
+                      className="w-full min-h-[44px] py-2 px-4 rounded-inner border border-separator bg-transparent text-label-secondary hover:text-label-primary font-medium text-footnote transition-colors disabled:opacity-60"
                     >
                       <AnimatePresence mode="wait">
                         <motion.span
@@ -354,8 +354,8 @@ export const App: React.FC = () => {
           <SwUpdateBanner />
           <div className="flex-1">
             <Suspense fallback={
-              <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex items-center justify-center">
-                <div className="text-xs uppercase tracking-widest text-[#c8a84b] font-bold">Cargando Barbachu...</div>
+              <div className="min-h-dvh bg-surface-bg text-label-primary flex items-center justify-center">
+                <div className="text-footnote text-accent font-semibold">Cargando Barbachu...</div>
               </div>
             }>
               {activeView === 'pos' ? (

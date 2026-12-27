@@ -3,26 +3,64 @@
 
 :root {
   color-scheme: dark;
-  --bg: #0a0a0b;
-  --card: #161618;
-  --card2: #1f1f22;
-  --cream: #f0e6d3;
-  --dim: rgba(240, 230, 211, 0.75);
-  --gold: #c8a84b;
-  --goldb: #e8d090;
-  --golddim: rgba(200, 168, 75, 0.28);
-  --line: rgba(240, 230, 211, 0.1);
-  --edge: rgba(255, 255, 255, 0.14);
-  --mat: rgba(22, 22, 24, 0.72);
-  --mat-deep: rgba(22, 22, 24, 0.84);
-  --wa: #25d366;
-  --green: #173c34;
-  --green2: #28584c;
+  /* Semantic surfaces */
+  --surface-bg: #0a0a0b;
+  --surface-grouped: #111113;
+  --surface-elevated: #161618;
+  --surface-elevated-2: #1f1f22;
+  --surface-glass: rgba(20, 20, 22, 0.78);
+  --surface-glass-deep: rgba(18, 18, 20, 0.88);
+  /* Semantic labels */
+  --label-primary: #f0e6d3;
+  --label-secondary: rgba(240, 230, 211, 0.75);
+  --label-tertiary: rgba(240, 230, 211, 0.56);
+  --label-inverse: #0a0a0b;
+  /* Separators & borders */
+  --separator: rgba(240, 230, 211, 0.1);
+  --separator-strong: rgba(255, 255, 255, 0.14);
+  /* Accents & state colors */
+  --accent: #c8a84b;
+  --accent-bright: #e8d090;
+  --accent-muted: #b58f3e;
+  --accent-dim: rgba(200, 168, 75, 0.28);
+  --success: #25d366;
+  --success-surface: #173c34;
+  --success-surface-2: #28584c;
   --danger: #e05252;
-  --warn: #e5a43b;
+  --warning: #e5a43b;
   --info: #3b82f6;
-  --serif: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Playfair Display', serif;
-  --sans: system-ui, -apple-system, 'SF Pro Text', 'DM Sans', 'Segoe UI', Roboto, sans-serif;
+  /* Concentric radii (outer = inner + padding) */
+  --radius-pill: 9999px;
+  --radius-inner: 0.875rem;   /* 14px */
+  --radius-card: 1.375rem;    /* 22px */
+  --radius-sheet: 1.75rem;    /* 28px */
+  /* Fluid type scale (Dynamic Type aligned, min 11px / 0.6875rem) */
+  --type-display: clamp(1.75rem, 2.6vw, 2.25rem);
+  --type-title: clamp(1.125rem, 1.8vw, 1.375rem);
+  --type-headline: 0.9375rem;
+  --type-body: 0.875rem;
+  --type-footnote: 0.75rem;
+  --type-caption: 0.6875rem;
+  /* Backward-compatible aliases */
+  --bg: var(--surface-bg);
+  --card: var(--surface-elevated);
+  --card2: var(--surface-elevated-2);
+  --cream: var(--label-primary);
+  --dim: var(--label-secondary);
+  --gold: var(--accent);
+  --goldb: var(--accent-bright);
+  --golddim: var(--accent-dim);
+  --line: var(--separator);
+  --edge: var(--separator-strong);
+  --mat: var(--surface-glass);
+  --mat-deep: var(--surface-glass-deep);
+  --wa: var(--success);
+  --green: var(--success-surface);
+  --green2: var(--success-surface-2);
+  --warn: var(--warning);
+  /* Typography families synced with tailwind.config.js & index.html */
+  --serif: 'Playfair Display', 'Iowan Old Style', Georgia, serif;
+  --sans: -apple-system, 'SF Pro Text', 'DM Sans', system-ui, 'Segoe UI', Roboto, sans-serif;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
@@ -82,22 +120,28 @@ button {
   outline-offset: 2px;
 }
 
-/* Apple / iOS Frosted Glass Surfaces & Accessibility */
+/* Solid elevated surface for non-floating content cards (preferred over glass inside lists/dashboards) */
+.surface-card {
+  background: var(--surface-elevated);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-card);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+/* Apple / iOS Frosted Glass Surfaces (reserved for floating navigation, toolbars, modals & sheets) */
 .ios-glass-card {
-  background: var(--mat);
-  backdrop-filter: blur(26px) saturate(180%);
-  -webkit-backdrop-filter: blur(26px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 22px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: var(--surface-elevated);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-card);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .ios-glass-modal {
-  background: var(--mat-deep);
+  background: var(--surface-glass-deep);
   backdrop-filter: blur(34px) saturate(190%);
   -webkit-backdrop-filter: blur(34px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 28px;
+  border: 1px solid var(--separator-strong);
+  border-radius: var(--radius-sheet);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
@@ -118,18 +162,47 @@ button {
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  .glass-surface,
   .ios-glass-card,
   .ios-glass-modal,
+  .ios-scrim,
   .pos-sidebar,
   .pos-topbar,
   .pos-mobile-bar-inner,
   .kds-column,
   .kds-ticket,
   .table-tile,
-  .sheet {
-    background: var(--card) !important;
+  .sheet,
+  [class*="backdrop-blur"] {
+    background: var(--surface-elevated) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+  }
+  .ios-scrim {
+    background: rgba(0, 0, 0, 0.84) !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --label-secondary: rgba(240, 230, 211, 0.92);
+    --label-tertiary: rgba(240, 230, 211, 0.78);
+    --separator: rgba(255, 255, 255, 0.24);
+    --separator-strong: rgba(255, 255, 255, 0.38);
+    --accent-dim: rgba(232, 208, 144, 0.56);
+  }
+  .surface-card,
+  .ios-glass-card,
+  .ios-glass-modal,
+  .pos-prod-card,
+  .kds-column,
+  .kds-ticket,
+  .table-tile {
+    border-color: var(--separator-strong);
+  }
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline-width: 3px;
+    outline-color: #ffffff;
   }
 }
 
@@ -383,6 +456,7 @@ button {
   justify-content: center;
   transition: background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out), color 0.15s var(--ease-out), transform 0.12s var(--ease-out);
   white-space: nowrap;
+  touch-action: manipulation;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -478,6 +552,10 @@ button {
 
 .pos-prod-card:focus-within {
   border-color: rgba(232, 208, 144, 0.58);
+}
+
+.pos-prod-card button {
+  touch-action: manipulation;
 }
 
 @media (min-width: 640px) {
@@ -583,14 +661,12 @@ button {
 
 .kds-column {
   min-width: 0;
-  background: var(--mat);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 22px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-card);
   padding: 16px;
   min-height: 220px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
 }
 
 @media (min-width: 1280px) {
@@ -671,11 +747,9 @@ button {
 }
 
 .table-tile {
-  background: var(--mat);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 22px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-card);
   padding: 16px;
   text-align: left;
   display: flex;
@@ -684,7 +758,7 @@ button {
   min-height: 130px;
   cursor: pointer;
   transition: transform 0.15s var(--ease-out), box-shadow 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -797,12 +871,15 @@ button {
     width: 100%;
     max-width: 560px;
     margin: 0 auto;
-    border-radius: 26px;
-    background: rgba(20, 20, 22, 0.78);
-    backdrop-filter: blur(32px) saturate(200%);
-    -webkit-backdrop-filter: blur(32px) saturate(200%);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow: 0 14px 38px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    border-radius: var(--radius-sheet);
+    transition: transform 0.24s var(--ease-out), max-width 0.24s var(--ease-out), opacity 0.2s var(--ease-out), padding 0.2s var(--ease-out);
+    transform-origin: center bottom;
+  }
+  .pos-mobile-bar.is-minimized .pos-mobile-bar-inner {
+    max-width: 340px;
+    padding: 3px 4px;
+    opacity: 0.94;
+    transform: translateY(4px) scale(0.95);
   }
   .pos-mobile-btn {
     display: flex;
@@ -811,13 +888,13 @@ button {
     justify-content: center;
     min-height: 52px;
     gap: 3px;
-    font-size: 10.5px;
+    font-size: var(--type-caption);
     font-weight: 600;
     letter-spacing: -0.01em;
-    color: rgba(240, 230, 211, 0.68);
+    color: var(--label-secondary);
     background: transparent;
     border: 0;
-    border-radius: 21px;
+    border-radius: calc(var(--radius-sheet) - 5px);
     padding: 6px 4px;
     white-space: nowrap;
     cursor: pointer;
@@ -825,10 +902,27 @@ button {
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
-    transition: color 0.16s var(--ease-out), transform 0.14s var(--ease-out);
+    transition: color 0.16s var(--ease-out), transform 0.14s var(--ease-out), min-height 0.2s var(--ease-out);
+  }
+  .pos-mobile-bar.is-minimized .pos-mobile-btn {
+    min-height: 44px;
+    padding: 4px;
+    gap: 0;
+  }
+  .pos-mobile-bar.is-minimized .pos-mobile-btn-label {
+    opacity: 0;
+    transform: translateY(4px) scale(0.9);
+    max-height: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .pos-mobile-btn-label {
+    opacity: 1;
+    max-height: 18px;
+    transition: opacity 0.18s var(--ease-out), transform 0.18s var(--ease-out), max-height 0.18s var(--ease-out);
   }
   .pos-mobile-btn.active {
-    color: var(--goldb);
+    color: var(--accent-bright);
   }
 }
 

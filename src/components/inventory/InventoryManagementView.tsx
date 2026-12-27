@@ -774,7 +774,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
   return (
     <div className="space-y-6 pb-16">
       {/* Top Header Card */}
-      <div className="p-5 ios-glass-card space-y-4">
+      <div className="p-5 surface-card space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -936,7 +936,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
       {(activeSubTab === 'insumos' || activeSubTab === 'alertas') && (
         <div className="space-y-4">
           {/* Filters Bar */}
-          <div className="p-4 ios-glass-card flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="p-4 surface-card flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="relative w-full md:w-80">
               <input
                 type="text"
@@ -990,10 +990,10 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
           </div>
 
           {/* Table / Cards Grid */}
-          <div className="p-4 ios-glass-card overflow-x-auto">
+          <div className="p-4 surface-card overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-white/15 text-[rgba(240,230,211,0.68)] uppercase tracking-wider text-xs">
+                <tr className="border-b border-white/15 text-[rgba(240,230,211,0.68)] text-footnote font-semibold">
                   <th className="pb-3 pl-2">Clave</th>
                   <th className="pb-3">Descripción</th>
                   <th className="pb-3">Categoría</th>
@@ -1130,7 +1130,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
           </div>
 
           {activeSubTab === 'alertas' && (
-            <div className="p-4 ios-glass-card space-y-3">
+            <div className="p-4 surface-card space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="font-serif font-bold text-base text-white">
@@ -1188,7 +1188,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
       {/* SUBTAB 2B: PRODUCTOS DE CARTA (ALIMENTOS Y BEBIDAS) */}
       {activeSubTab === 'productos' && (
         <div className="space-y-4">
-          <div className="p-4 ios-glass-card space-y-3">
+          <div className="p-4 surface-card space-y-3">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="relative w-full lg:w-80">
                 <input
@@ -1282,7 +1282,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
             </div>
           </div>
 
-          <div className="p-4 ios-glass-card">
+          <div className="p-4 surface-card">
             {!canEditInventoryMeta && (
               <div className="mb-3 px-3.5 py-2.5 rounded-2xl bg-[#c8a84b]/10 border border-[#c8a84b]/30 text-xs text-[#e8d090]">
                 Modo lectura: solo el rol Administrador puede cambiar disponibilidad de productos del catálogo.
@@ -1391,7 +1391,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
 
       {/* SUBTAB 3: REGISTRAR NUEVO INSUMO / PRODUCTO */}
       {activeSubTab === 'nuevo' && (
-        <div className="max-w-2xl mx-auto p-6 ios-glass-card space-y-5 text-left">
+        <div className="max-w-2xl mx-auto p-6 surface-card space-y-5 text-left">
           <div>
             <h3 className="font-serif font-bold text-xl text-white tracking-[-0.02em] text-balance">Registrar Nuevo Insumo o Producto</h3>
             <p className="text-xs text-[rgba(240,230,211,0.72)] mt-1">
@@ -1576,7 +1576,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
 
       {/* SUBTAB 4: HISTORIAL DE MOVIMIENTOS */}
       {activeSubTab === 'historial' && (
-        <div className="p-4 ios-glass-card space-y-4">
+        <div className="p-4 surface-card space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-serif font-bold text-lg text-white text-balance">Historial de Movimientos de Inventario</h3>
@@ -1587,7 +1587,7 @@ export const InventoryManagementView: React.FC<InventoryManagementViewProps> = (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-white/15 text-[rgba(240,230,211,0.68)] uppercase tracking-wider text-xs">
+                <tr className="border-b border-white/15 text-[rgba(240,230,211,0.68)] text-footnote font-semibold">
                   <th className="pb-3 pl-2">Fecha / Hora</th>
                   <th className="pb-3">Insumo</th>
                   <th className="pb-3">Tipo</th>

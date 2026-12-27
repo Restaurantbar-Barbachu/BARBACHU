@@ -144,14 +144,14 @@ export const FirestoreSyncIndicator: React.FC<FirestoreSyncIndicatorProps> = ({
           aria-hidden="true"
         />
         <span className="font-bold leading-none">{status.totalPending}</span>
-        <span className="hidden md:inline font-sans text-[10px] font-semibold tracking-tight opacity-85">
+        <span className="hidden md:inline font-sans text-caption font-semibold tracking-tight opacity-85">
           pend.
         </span>
       </span>
 
       {/* Active Terminals Count (subtle desktop badge) */}
       <span
-        className="hidden 2xl:inline-flex items-center gap-1 pl-1 border-l border-white/15 text-[10px] font-mono tabular-nums text-white/70 shrink-0"
+        className="hidden 2xl:inline-flex items-center gap-1 pl-1 border-l border-white/15 text-caption font-mono tabular-nums text-white/70 shrink-0"
         title={`${activeTerminalsCount} terminal(es) activa(s)`}
       >
         <MonitorSmartphone className="w-3 h-3 opacity-80" aria-hidden="true" />

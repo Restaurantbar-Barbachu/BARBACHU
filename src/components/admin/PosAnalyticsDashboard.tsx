@@ -180,32 +180,32 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({
   return (
     <div className="space-y-6 text-left">
       {/* Header & iOS Segmented Range Control */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 bg-[#161618]/80 backdrop-blur-xl rounded-[22px] border border-white/10 shadow-xl">
+      <div className="surface-card flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[#c8a84b]/15 border border-[#c8a84b]/30 flex items-center justify-center text-[#e8d090] shrink-0">
+          <div className="w-10 h-10 rounded-inner bg-accent/15 border border-accent/30 flex items-center justify-center text-accent-bright shrink-0">
             <BarChart3 className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="font-serif font-bold text-xl text-white tracking-tight text-balance">
+            <h2 className="font-serif font-bold text-title text-label-primary tracking-tight text-balance">
               Panel de Desempeño en Tiempo Real
             </h2>
-            <p className="text-xs text-[rgba(240,230,211,0.72)] mt-0.5">
+            <p className="text-footnote text-label-secondary mt-0.5">
               Métricas operativas calculadas exclusivamente con tickets y comandas reales en Firestore.
             </p>
           </div>
         </div>
 
         {/* iOS Segmented Control */}
-        <div className="inline-flex p-1 rounded-2xl bg-[#0a0a0b]/80 border border-white/10">
+        <div className="inline-flex p-1 rounded-inner bg-surface-bg border border-separator">
           {(['hoy', 'semana', 'mes'] as const).map((r) => (
             <button
               key={r}
               type="button"
               onClick={() => setTimeRange(r)}
-              className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold transition-colors duration-150 ${
+              className={`min-h-[38px] px-3.5 rounded-[10px] text-footnote font-semibold transition-colors duration-150 ${
                 timeRange === r
-                  ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold shadow-sm'
-                  : 'text-[rgba(240,230,211,0.72)] hover:text-white'
+                  ? 'bg-accent text-label-inverse font-bold shadow-sm'
+                  : 'text-label-secondary hover:text-label-primary'
               }`}
             >
               {r === 'hoy' ? 'Hoy' : r === 'semana' ? '7 Días' : '30 Días'}
@@ -243,51 +243,51 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({
 
       {/* KPI Performance Cards Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="p-5 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-lg">
-          <div className="text-xs uppercase tracking-wider text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">
-            Ventas ({timeRange === 'hoy' ? 'Hoy' : timeRange === 'semana' ? '7 días' : '30 días'})
+        <div className="surface-card p-5">
+          <div className="text-footnote text-label-secondary font-semibold mb-1.5">
+            Ventas ({timeRange === 'hoy' ? 'Hoy' : timeRange === 'semana' ? '7 Días' : '30 Días'})
           </div>
-          <div className="text-2xl lg:text-3xl font-semibold text-[#e8d090] tabular-nums">
+          <div className="text-2xl lg:text-3xl font-semibold text-accent-bright tabular-nums">
             {formatMoney(totalRevenueCents)}
           </div>
-          <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1.5 tabular-nums">
+          <div className="text-footnote text-label-secondary mt-1.5 tabular-nums">
             {filteredSales.length} {filteredSales.length === 1 ? 'ticket cobrado' : 'tickets cobrados'}
           </div>
         </div>
 
-        <div className="p-5 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-lg">
-          <div className="text-xs uppercase tracking-wider text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">
+        <div className="surface-card p-5">
+          <div className="text-footnote text-label-secondary font-semibold mb-1.5">
             Ticket Promedio
           </div>
-          <div className="text-2xl lg:text-3xl font-semibold text-white tabular-nums">
+          <div className="text-2xl lg:text-3xl font-semibold text-label-primary tabular-nums">
             {formatMoney(averageTicketCents)}
           </div>
-          <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1.5">
+          <div className="text-footnote text-label-secondary mt-1.5">
             Promedio por cuenta cerrada
           </div>
         </div>
 
-        <div className="p-5 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-lg">
-          <div className="text-xs uppercase tracking-wider text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">
+        <div className="surface-card p-5">
+          <div className="text-footnote text-label-secondary font-semibold mb-1.5">
             Productos Vendidos
           </div>
-          <div className="text-2xl lg:text-3xl font-semibold text-[#e8d090] tabular-nums">
+          <div className="text-2xl lg:text-3xl font-semibold text-accent-bright tabular-nums">
             {totalUnitsSold}
           </div>
-          <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1.5">
+          <div className="text-footnote text-label-secondary mt-1.5">
             Unidades cobradas en periodo
           </div>
         </div>
 
-        <div className="p-5 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-lg">
-          <div className="text-xs uppercase tracking-wider text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">
+        <div className="surface-card p-5">
+          <div className="text-footnote text-label-secondary font-semibold mb-1.5">
             Ocupación de Salón
           </div>
-          <div className="text-2xl lg:text-3xl font-semibold text-[#25d366] tabular-nums">
+          <div className="text-2xl lg:text-3xl font-semibold text-success tabular-nums">
             {activeTablesCount} / 8{' '}
-            <span className="text-xs text-[rgba(240,230,211,0.68)] font-normal">mesas</span>
+            <span className="text-footnote text-label-secondary font-normal">mesas</span>
           </div>
-          <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1.5 tabular-nums">
+          <div className="text-footnote text-label-secondary mt-1.5 tabular-nums">
             {Math.round((activeTablesCount / 8) * 100)}% de ocupación actual
           </div>
         </div>
@@ -295,7 +295,7 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({
 
       {/* Main Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-8 p-6 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-xl space-y-4">
+        <div className="surface-card lg:col-span-8 p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
             <div className="flex items-center gap-2.5">
               {salesChartType === 'daily' ? (
@@ -407,7 +407,7 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({
         </div>
 
         {/* Payment Method Distribution */}
-        <div className="lg:col-span-4 p-6 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-xl space-y-4">
+        <div className="surface-card lg:col-span-4 p-6 space-y-4">
           <div className="pb-3 border-b border-white/10 flex items-center gap-2.5">
             <CreditCard className="w-4 h-4 text-[#c8a84b]" />
             <div>
@@ -476,7 +476,7 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({
 
       {/* Second Charts Row: Top Selling Products & Sales by Category */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 p-6 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-xl space-y-4">
+        <div className="surface-card lg:col-span-7 p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
             <div className="flex items-center gap-2.5">
               <UtensilsCrossed className="w-4 h-4 text-[#c8a84b]" />
@@ -564,14 +564,14 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({
                       <span className="font-bold text-[#e8d090] tabular-nums w-5">#{idx + 1}</span>
                       <div className="truncate">
                         <span className="font-semibold text-white">{p.fullName}</span>
-                        <span className="text-xs text-[rgba(240,230,211,0.68)] ml-2 uppercase">
+                        <span className="text-footnote text-label-secondary ml-2">
                           {p.categoria}
                         </span>
                       </div>
                     </div>
                     <div className="text-right tabular-nums shrink-0 pl-2">
-                      <b className="text-[#e8d090]">${p.ingresos.toLocaleString('es-MX')}</b>
-                      <span className="text-xs text-[rgba(240,230,211,0.68)] ml-2">({p.unidades})</span>
+                      <b className="text-accent-bright">${p.ingresos.toLocaleString('es-MX')}</b>
+                      <span className="text-footnote text-label-secondary ml-2">({p.unidades})</span>
                     </div>
                   </div>
                 ))}
@@ -581,7 +581,7 @@ export const PosAnalyticsDashboard: React.FC<PosAnalyticsDashboardProps> = ({
         </div>
 
         {/* Sales by Category */}
-        <div className="lg:col-span-5 p-6 rounded-[22px] bg-[#161618]/80 backdrop-blur-xl border border-white/10 shadow-xl space-y-4">
+        <div className="surface-card lg:col-span-5 p-6 space-y-4">
           <div className="pb-3 border-b border-white/10">
             <h3 className="font-serif font-bold text-lg text-white text-balance">Ventas por Categoría</h3>
             <p className="text-xs text-[rgba(240,230,211,0.72)]">Familias del catálogo con mayor recaudación</p>

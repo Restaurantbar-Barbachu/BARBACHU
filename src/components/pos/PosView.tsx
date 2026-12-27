@@ -62,6 +62,8 @@ const AdminDashboard = lazyWithRetry(
 );
 import { BarbachuLogo } from '../common/BarbachuLogo';
 import { CategorySidebar } from './CategorySidebar';
+import { PosCatalogHeader } from './PosCatalogHeader';
+import { PosFloatingComandaBar } from './PosFloatingComandaBar';
 import {
   defaultViewForRole,
   describeRoleCapabilities,
@@ -222,6 +224,7 @@ import { buildE2eBootState, isE2eHarnessEnabled } from '../../utils/e2eHarness';
 import { PosMobileBottomBar } from './PosMobileBottomBar';
 import { PosReceiptModal } from './PosReceiptModal';
 import { PosComandaSheet } from './PosComandaSheet';
+import { saveAndSyncWidgetSnapshot } from '../../lib/widgetBridge';
 
 export { useModifiers };
 export type { ModifierOption };
@@ -2169,6 +2172,20 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       .reduce((sum, s) => sum + s.totalCents, 0);
   }, [state.sales]);
 
+  const readyKitchenCount = useMemo(
+    () => openOrders.filter((o) => o.status === 'ready').length,
+    [openOrders]
+  );
+
+  useEffect(() => {
+    saveAndSyncWidgetSnapshot({
+      openOrdersCount: openOrders.length,
+      readyKitchenCount,
+      dailySalesCents: todaySalesCents,
+      syncStatus: firestoreSyncStatus.phase,
+    });
+  }, [openOrders.length, readyKitchenCount, todaySalesCents, firestoreSyncStatus.phase]);
+
   const todayOrdersCount = useMemo(() => {
     const todayStr = toLocalDateKey(new Date());
     const todayOpenIds = new Set<string>();
@@ -2238,17 +2255,17 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const secondaryInstanceBanner = posTabState.isSecondary ? (
     <div
       role="alert"
-      className="p-3.5 rounded-2xl bg-[#38270c]/95 border border-[#e5a43b]/70 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg text-left"
+      className="p-3.5 rounded-2xl bg-[#38270c]/95 border border-warning/70 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg text-left"
     >
       <div className="flex items-start sm:items-center gap-3 min-w-0">
-        <div className="w-9 h-9 rounded-xl bg-[#e5a43b]/20 text-[#ffe08a] flex items-center justify-center shrink-0">
+        <div className="w-9 h-9 rounded-xl bg-warning/20 text-[#ffe08a] flex items-center justify-center shrink-0">
           <AlertTriangle className="w-4 h-4" />
         </div>
         <div className="min-w-0">
           <div className="text-xs font-bold text-[#ffe08a]">
             Otra pestaña del POS está activa en este navegador (Modo Solo Lectura)
           </div>
-          <p className="text-[11px] text-[#f0e6d3]/85 mt-0.5 leading-snug">
+          <p className="text-[11px] text-label-primary/85 mt-0.5 leading-snug">
             Se detectó otra instancia del POS mediante BroadcastChannel. La escritura en Firestore está deshabilitada en esta pestaña secundaria para evitar conflictos de datos.
           </p>
         </div>
@@ -2256,7 +2273,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       <button
         type="button"
         onClick={() => claimPosPrimaryControl()}
-        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#e5a43b] hover:bg-[#f2b859] text-[#0a0a0b] font-bold text-xs shrink-0 transition-colors"
+        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-warning hover:bg-[#f2b859] text-label-inverse font-bold text-xs shrink-0 transition-colors"
       >
         Tomar control aquí
       </button>
@@ -2266,7 +2283,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   // Auth loading state
   if (!authReady || cloudBooting) {
     return (
-      <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex flex-col items-center justify-center gap-4 p-4 sm:p-6 pt-[calc(16px+env(safe-area-inset-top,0px))]">
+      <div className="min-h-dvh bg-surface-bg text-label-primary flex flex-col items-center justify-center gap-4 p-4 sm:p-6 pt-[calc(16px+env(safe-area-inset-top,0px))]">
         {secondaryInstanceBanner && (
           <div className="w-full max-w-3xl mx-auto">
             {secondaryInstanceBanner}
@@ -2274,7 +2291,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
         )}
         <div className="text-center space-y-4">
           <BarbachuLogo className="w-20 h-auto mx-auto" />
-          <p className="text-xs uppercase tracking-widest text-[#c8a84b] font-bold">
+          <p className="text-xs uppercase tracking-widest text-accent font-bold">
             Sincronizando Barbachu Cloud POS...
           </p>
         </div>
@@ -2285,17 +2302,17 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   // Google Sign-In Gate for Production Multi-Device POS
   if (!firebaseUser && !e2eModeActive) {
     return (
-      <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex flex-col items-center justify-center gap-4 p-4 sm:p-6 pt-[calc(16px+env(safe-area-inset-top,0px))]">
+      <div className="min-h-dvh bg-surface-bg text-label-primary flex flex-col items-center justify-center gap-4 p-4 sm:p-6 pt-[calc(16px+env(safe-area-inset-top,0px))]">
         {secondaryInstanceBanner && (
           <div className="w-full max-w-3xl mx-auto">
             {secondaryInstanceBanner}
           </div>
         )}
-        <div className="max-w-md w-full ios-glass-modal border-[#c8a84b]/35 p-6 sm:p-8 space-y-6 text-center">
+        <div className="max-w-md w-full ios-glass-modal border-accent/35 p-6 sm:p-8 space-y-6 text-center">
           <BarbachuLogo className="w-24 h-auto mx-auto drop-shadow-[0_0_24px_rgba(200,168,75,0.25)]" />
           <div className="space-y-1.5">
             <h1 className="font-serif font-bold text-3xl text-white tracking-[-0.02em]">BARBACHU POS</h1>
-            <p className="text-xs text-[#c8a84b] uppercase tracking-widest font-semibold">
+            <p className="text-xs text-accent uppercase tracking-widest font-semibold">
               Punto de Venta Multi-Dispositivo en la Nube
             </p>
             <p className="text-xs text-[rgba(240,230,211,0.68)] pt-1 leading-relaxed">
@@ -2304,7 +2321,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           </div>
 
           {authError && (
-            <div className="p-3 rounded-2xl bg-[#e05252]/15 border border-[#e05252]/40 text-xs text-[#e05252]">
+            <div className="p-3 rounded-2xl bg-danger/15 border border-danger/40 text-xs text-danger">
               {authError}
             </div>
           )}
@@ -2341,7 +2358,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             <button
               type="button"
               onClick={onSwitchToMenu}
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] border border-white/10 text-[#e8d090] text-xs font-bold transition-[transform,background-color] duration-150 inline-flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] border border-white/10 text-accent-bright text-xs font-bold transition-[transform,background-color] duration-150 inline-flex items-center justify-center gap-2"
             >
               <BookOpen className="w-4 h-4" /> Ver Menú Digital Público (Clientes)
             </button>
@@ -2354,9 +2371,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   // Non-authorized Google account gate
   if (!workspaceAuthorized) {
     return (
-      <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex items-center justify-center p-6">
-        <div className="max-w-md w-full ios-glass-modal border-[#e05252]/40 p-8 space-y-5 text-center">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#e05252]/20 text-[#e05252] flex items-center justify-center">
+      <div className="min-h-dvh bg-surface-bg text-label-primary flex items-center justify-center p-6">
+        <div className="max-w-md w-full ios-glass-modal border-danger/40 p-8 space-y-5 text-center">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-danger/20 text-danger flex items-center justify-center">
             <Lock className="w-6 h-6" />
           </div>
           <h2 className="font-serif font-bold text-xl text-white tracking-[-0.02em] text-balance">
@@ -2365,14 +2382,14 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">
             Iniciaste sesión como <strong className="text-white">{firebaseUser?.email}</strong>, pero este correo aún no está autorizado en la terminal de Barbachu.
           </p>
-          <p className="text-xs text-[#e8d090]">
+          <p className="text-xs text-accent-bright">
             Solicita al administrador{BOOTSTRAPPED_ADMIN_EMAIL ? (<> (<strong>{BOOTSTRAPPED_ADMIN_EMAIL}</strong>)</>) : null} agregar tu correo en <i>Administración → Gestión de Empleados</i>.
           </p>
           <div className="space-y-2.5 pt-2">
             <button
               type="button"
               onClick={() => void handleGoogleSignOut()}
-              className="w-full min-h-[44px] py-2.5 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] font-bold text-xs transition-[transform,background-color] duration-150"
+              className="w-full min-h-[44px] py-2.5 rounded-2xl bg-accent hover:bg-accent-bright active:scale-[0.98] text-label-inverse font-bold text-xs transition-[transform,background-color] duration-150"
             >
               Cambiar cuenta de Google
             </button>
@@ -2394,9 +2411,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   // Firestore role lacks 'acceso-pos' permission gate
   if (!posAccessAllowed) {
     return (
-      <div className="min-h-dvh bg-[#0a0a0b] text-[#f0e6d3] flex items-center justify-center p-6">
-        <div className="max-w-md w-full ios-glass-modal border-[#e05252]/40 p-8 space-y-5 text-center">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#e05252]/20 text-[#e05252] flex items-center justify-center">
+      <div className="min-h-dvh bg-surface-bg text-label-primary flex items-center justify-center p-6">
+        <div className="max-w-md w-full ios-glass-modal border-danger/40 p-8 space-y-5 text-center">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-danger/20 text-danger flex items-center justify-center">
             <Lock className="w-6 h-6" />
           </div>
           <h2 className="font-serif font-bold text-xl text-white tracking-[-0.02em] text-balance">
@@ -2406,24 +2423,24 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             Iniciaste sesión como <strong className="text-white">{firebaseUser?.email}</strong>
             {firebaseUserRole ? (
               <>
-                {' '}con el rol registrado <strong className="text-[#e8d090] uppercase">{firebaseUserRole}</strong>
+                {' '}con el rol registrado <strong className="text-accent-bright uppercase">{firebaseUserRole}</strong>
               </>
             ) : null}
             , pero este rol no cuenta con el permiso <strong className="text-white">acceso-pos</strong> habilitado en Firestore.
           </p>
           {posAccessError && (
-            <p className="text-xs text-[#e05252] bg-[#e05252]/10 border border-[#e05252]/30 rounded-2xl px-3.5 py-2.5">
+            <p className="text-xs text-danger bg-danger/10 border border-danger/30 rounded-2xl px-3.5 py-2.5">
               {posAccessError}
             </p>
           )}
-          <p className="text-xs text-[#e8d090]">
+          <p className="text-xs text-accent-bright">
             Solicita al administrador{BOOTSTRAPPED_ADMIN_EMAIL ? (<> (<strong>{BOOTSTRAPPED_ADMIN_EMAIL}</strong>)</>) : null} habilitar <i>acceso-pos</i> para tu rol en <i>Administración → Matriz de Permisos</i>.
           </p>
           <div className="space-y-2.5 pt-2">
             <button
               type="button"
               onClick={() => void handleGoogleSignOut()}
-              className="w-full min-h-[44px] py-2.5 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] font-bold text-xs transition-[transform,background-color] duration-150"
+              className="w-full min-h-[44px] py-2.5 rounded-2xl bg-accent hover:bg-accent-bright active:scale-[0.98] text-label-inverse font-bold text-xs transition-[transform,background-color] duration-150"
             >
               Cambiar cuenta de Google
             </button>
@@ -2497,7 +2514,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               >
                 <Flame className="w-4 h-4 shrink-0" /> Cocina & Barra KDS
                 {openOrders.length > 0 && (
-                  <span className="ml-auto px-2 py-0.5 rounded-full text-xs bg-[#e05252] text-white font-bold tabular-nums">
+                  <span className="ml-auto px-2 py-0.5 rounded-full text-xs bg-danger text-white font-bold tabular-nums">
                     {openOrders.length}
                   </span>
                 )}
@@ -2529,7 +2546,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               >
                 <Package className="w-4 h-4 shrink-0" /> Stock e Inventario
                 {lowStockItems.length > 0 && (
-                  <span className="ml-auto px-2 py-0.5 rounded-full text-xs bg-[#e05252] text-white font-bold tabular-nums" title={`${lowStockItems.length} insumos con stock bajo`}>
+                  <span className="ml-auto px-2 py-0.5 rounded-full text-xs bg-danger text-white font-bold tabular-nums" title={`${lowStockItems.length} insumos con stock bajo`}>
                     {lowStockItems.length}
                   </span>
                 )}
@@ -2538,7 +2555,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             {canQuickStock && (
               <button
                 type="button"
-                className="pos-nav-btn text-[#e8d090] bg-[#c8a84b]/10 border border-[#c8a84b]/30"
+                className="pos-nav-btn text-accent-bright bg-accent/10 border border-accent/30"
                 onClick={() => setShowQuickStockModal(true)}
               >
                 <Zap className="w-4 h-4 shrink-0" /> Control Rápido Stock
@@ -2572,7 +2589,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 className="pos-nav-btn opacity-75 hover:opacity-100"
                 onClick={handleNavigateToAdmin}
               >
-                <Lock className="w-4 h-4 shrink-0 text-[#c8a84b]" /> Administración (PIN Admin)
+                <Lock className="w-4 h-4 shrink-0 text-accent" /> Administración (PIN Admin)
               </button>
             )}
           </nav>
@@ -2583,7 +2600,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           {onSwitchToMenu && (
             <button
               type="button"
-              className="w-full min-h-[44px] py-2 px-3 rounded-2xl border border-[#d4af37]/35 bg-[#1a1b1f] text-[#eed889] text-xs font-bold hover:bg-[#d4af37]/15 transition-colors flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] py-2 px-3 rounded-2xl border border-accent/35 bg-[#1a1b1f] text-accent-bright text-xs font-bold hover:bg-[#d4af37]/15 transition-colors flex items-center justify-center gap-2"
               onClick={onSwitchToMenu}
             >
               <BookOpen className="w-4 h-4" /> Ver Menú de Clientes
@@ -2593,10 +2610,10 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             <button
               type="button"
               onClick={handleOpenUserSwitcher}
-              className="flex-1 min-h-[44px] flex items-center gap-2.5 px-2.5 py-1.5 bg-[#16191f] rounded-2xl border border-white/10 hover:border-[#d4af37]/60 transition-colors text-left min-w-0"
+              className="flex-1 min-h-[44px] flex items-center gap-2.5 px-2.5 py-1.5 bg-[#16191f] rounded-2xl border border-white/10 hover:border-accent/60 transition-colors text-left min-w-0"
               title="Cambiar usuario con PIN"
             >
-              <div className="w-8 h-8 rounded-full bg-[#173c34] text-[#eed889] font-bold text-xs flex items-center justify-center border border-[#d4af37]/40 shrink-0">
+              <div className="w-8 h-8 rounded-full bg-success-surface text-accent-bright font-bold text-xs flex items-center justify-center border border-accent/40 shrink-0">
                 {state.activeUser.avatar}
               </div>
               <div className="overflow-hidden min-w-0">
@@ -2609,20 +2626,20 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               onClick={handleLockSession}
               aria-label="Bloquear terminal"
               title="Bloquear sesión con PIN"
-              className="w-11 min-h-[44px] rounded-2xl bg-[#16191f] border border-white/10 hover:border-[#d4af37]/60 text-[#eed889] flex items-center justify-center transition-colors shrink-0"
+              className="w-11 min-h-[44px] rounded-2xl bg-[#16191f] border border-white/10 hover:border-accent/60 text-accent-bright flex items-center justify-center transition-colors shrink-0"
             >
               <Lock className="w-4 h-4" />
             </button>
           </div>
           <div className="px-2.5 py-2 rounded-2xl bg-[#16191f] border border-white/10 flex items-center justify-between gap-2 text-xs">
             <span className="text-[#9da5b4] truncate flex items-center gap-1.5" title={firebaseUser?.email || 'Modo E2E Local'}>
-              <Cloud className="w-3.5 h-3.5 text-[#25d366] shrink-0" />
+              <Cloud className="w-3.5 h-3.5 text-success shrink-0" />
               <span className="truncate">{firebaseUser?.email || 'E2E Local'}</span>
             </span>
             <button
               type="button"
               onClick={() => void handleGoogleSignOut()}
-              className="text-[#e05252] hover:underline font-bold shrink-0 inline-flex items-center gap-1"
+              className="text-danger hover:underline font-bold shrink-0 inline-flex items-center gap-1"
             >
               <LogOut className="w-3 h-3" /> Salir
             </button>
@@ -2643,7 +2660,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               className="lg:hidden min-w-[40px] min-h-[40px] p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white transition-colors shrink-0 flex items-center justify-center"
               aria-label="Abrir menú de navegación"
             >
-              <Menu className="w-5 h-5 text-[#c8a84b]" />
+              <Menu className="w-5 h-5 text-accent" />
             </button>
             <h2 className="truncate text-sm sm:text-lg min-w-0">
               <span>
@@ -2685,8 +2702,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               title="Alertas push del Service Worker para nuevos pedidos"
               className={`min-h-[40px] sm:min-h-[44px] min-w-[40px] px-2 sm:px-3 py-1.5 rounded-2xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                 isNotificationsActive
-                  ? 'bg-[#122822] hover:bg-[#173c34] border-[#25d366]/40 text-[#25d366]'
-                  : 'bg-[#1e222b]/90 hover:border-[#c8a84b]/60 border-white/10 text-[#e8d090]'
+                  ? 'bg-[#122822] hover:bg-success-surface border-success/40 text-success'
+                  : 'bg-[#1e222b]/90 hover:border-accent/60 border-white/10 text-accent-bright'
               }`}
             >
               <span className="inline-flex shrink-0">
@@ -2698,7 +2715,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               type="button"
               onClick={handleLockSession}
               aria-label="Bloquear pantalla"
-              className="min-h-[40px] sm:min-h-[44px] min-w-[40px] px-2 sm:px-3 py-1.5 rounded-2xl bg-[#1e222b]/90 border border-white/10 text-xs font-semibold text-[#eed889] hover:border-[#d4af37]/60 inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
+              className="min-h-[40px] sm:min-h-[44px] min-w-[40px] px-2 sm:px-3 py-1.5 rounded-2xl bg-[#1e222b]/90 border border-white/10 text-xs font-semibold text-accent-bright hover:border-accent/60 inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
               title="Bloquear pantalla con PIN"
             >
               <Lock className="w-3.5 h-3.5 shrink-0" />
@@ -2707,14 +2724,14 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             <button
               type="button"
               onClick={handleOpenUserSwitcher}
-              className="min-h-[40px] sm:min-h-[44px] flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-2xl bg-[#1e222b]/90 border border-white/10 text-xs font-semibold text-white hover:border-[#d4af37]/60 transition-colors shrink-0"
+              className="min-h-[40px] sm:min-h-[44px] flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-2xl bg-[#1e222b]/90 border border-white/10 text-xs font-semibold text-white hover:border-accent/60 transition-colors shrink-0"
               title="Cambiar usuario activo con PIN"
             >
-              <span className="w-6 h-6 rounded-full bg-[#173c34] text-[#eed889] text-xs font-bold flex items-center justify-center shrink-0">
+              <span className="w-6 h-6 rounded-full bg-success-surface text-accent-bright text-xs font-bold flex items-center justify-center shrink-0">
                 {state.activeUser.avatar}
               </span>
               <span className="hidden md:inline truncate max-w-[90px]">{state.activeUser.name.split(' ')[0]}</span>
-              <ArrowRightLeft className="w-3 h-3 text-[#d4af37] shrink-0" />
+              <ArrowRightLeft className="w-3 h-3 text-accent shrink-0" />
             </button>
           </div>
         </header>
@@ -2730,9 +2747,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           {view === 'dashboard' && (
             <div className="space-y-6">
               {/* Authenticated Employee Session & Role Permissions Card */}
-              <div className="p-5 ios-glass-card flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="p-5 surface-card flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="flex items-start sm:items-center gap-4 min-w-0">
-                  <div className="w-12 h-12 rounded-2xl bg-[#173c34] border border-[#c8a84b]/45 text-[#e8d090] font-bold text-sm flex items-center justify-center shrink-0">
+                  <div className="w-12 h-12 rounded-2xl bg-success-surface border border-accent/45 text-accent-bright font-bold text-sm flex items-center justify-center shrink-0">
                     {state.activeUser.avatar}
                   </div>
                   <div className="min-w-0 space-y-1">
@@ -2740,11 +2757,11 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] truncate">
                         {state.activeUser.name}
                       </h3>
-                      <span className="text-xs font-semibold text-[#25d366] inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="text-xs font-semibold text-success inline-flex items-center gap-1 whitespace-nowrap">
                         <CheckCircle2 className="w-3.5 h-3.5" /> Sesión PIN Firestore
                       </span>
                     </div>
-                    <p className="text-xs text-[#e8d090] font-medium">
+                    <p className="text-xs text-accent-bright font-medium">
                       {ROLE_LABELS[activeRole]} · {state.activeUser.area || 'General'}
                     </p>
                     <p className="text-xs text-[rgba(240,230,211,0.68)] leading-relaxed">
@@ -2757,7 +2774,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   <button
                     type="button"
                     onClick={handleOpenUserSwitcher}
-                    className="min-h-[44px] px-4 py-2 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] font-bold text-xs inline-flex items-center gap-1.5 transition-[transform,background-color] duration-150 whitespace-nowrap"
+                    className="min-h-[44px] px-4 py-2 rounded-2xl bg-accent hover:bg-accent-bright active:scale-[0.98] text-label-inverse font-bold text-xs inline-flex items-center gap-1.5 transition-[transform,background-color] duration-150 whitespace-nowrap"
                   >
                     <UserCheck className="w-4 h-4" /> Cambiar Empleado (PIN)
                   </button>
@@ -2766,7 +2783,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     onClick={handleLockSession}
                     className="min-h-[44px] px-4 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] border border-white/10 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition-[transform,background-color] duration-150 whitespace-nowrap"
                   >
-                    <Lock className="w-4 h-4 text-[#e8d090]" /> Bloquear Terminal
+                    <Lock className="w-4 h-4 text-accent-bright" /> Bloquear Terminal
                   </button>
                 </div>
               </div>
@@ -2774,41 +2791,41 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               {/* Daily Sales Summary Card (hidden for non-financial roles like mesero/cocina) */}
               {canViewFinancials && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums">
-                  <div className="p-5 ios-glass-card space-y-2 border-[#25d366]/25">
+                  <div className="p-5 surface-card space-y-2 border-success/25">
                     <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
                       <span>Ventas Totales de Hoy</span>
-                      <DollarSign className="w-4 h-4 text-[#25d366]" />
+                      <DollarSign className="w-4 h-4 text-success" />
                     </div>
                     <div className="font-serif font-bold text-3xl text-white">
                       {formatMoney(todaySalesCents)}
                     </div>
-                    <div className="text-xs text-[#25d366] font-semibold">
+                    <div className="text-xs text-success font-semibold">
                       {isOnline ? 'En vivo desde Firestore' : 'Caché local offline'} · {todaySalesCount} tickets pagados
                     </div>
                   </div>
 
-                  <div className="p-5 ios-glass-card space-y-2 border-[#c8a84b]/25">
+                  <div className="p-5 surface-card space-y-2 border-accent/25">
                     <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
                       <span>Comandas Registradas Hoy</span>
-                      <Receipt className="w-4 h-4 text-[#c8a84b]" />
+                      <Receipt className="w-4 h-4 text-accent" />
                     </div>
                     <div className="font-serif font-bold text-3xl text-white">
                       {todayOrdersCount}
                     </div>
-                    <div className="text-xs text-[#e8d090] font-semibold">
+                    <div className="text-xs text-accent-bright font-semibold">
                       Total de cuentas procesadas en la jornada
                     </div>
                   </div>
 
-                  <div className="p-5 ios-glass-card space-y-2 border-white/15">
+                  <div className="p-5 surface-card space-y-2 border-white/15">
                     <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
                       <span>Turno Actual de Caja</span>
-                      <Clock className="w-4 h-4 text-[#e8d090]" />
+                      <Clock className="w-4 h-4 text-accent-bright" />
                     </div>
                     <div className="font-serif font-bold text-3xl text-white">
                       {state.shift.isOpen ? formatMoney(state.shift.expectedCashCents) : 'Turno Cerrado'}
                     </div>
-                    <div className="text-xs text-[#eed889] font-semibold">
+                    <div className="text-xs text-accent-bright font-semibold">
                       {state.shift.isOpen ? 'Efectivo esperado en caja' : 'Sin turno abierto'}
                     </div>
                   </div>
@@ -2819,10 +2836,10 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               {canViewInventory && lowStockItems.length > 0 && (
                 <div
                   role="alert"
-                  className="p-4 rounded-2xl bg-[#1e1518] border border-[#e05252]/45 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg"
+                  className="p-4 rounded-2xl bg-[#1e1518] border border-danger/45 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#e05252]/20 text-[#e05252] flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-danger/20 text-danger flex items-center justify-center shrink-0">
                       <AlertTriangle className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div>
@@ -2833,7 +2850,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           {lowStockItems.length} insumo{lowStockItems.length > 1 ? 's' : ''} en o bajo mínimo
                         </span>
                       </h4>
-                      <p className="text-xs text-[#eed889] mt-0.5 tabular-nums">
+                      <p className="text-xs text-accent-bright mt-0.5 tabular-nums">
                         Stock bajo en:{' '}
                         {lowStockItems
                           .slice(0, 4)
@@ -2848,7 +2865,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     onClick={() => {
                       setView('inventory');
                     }}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#e05252] hover:bg-[#c93b3b] text-white text-xs font-bold transition-colors shadow-md whitespace-nowrap shrink-0"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-danger hover:bg-[#c93b3b] text-white text-xs font-bold transition-colors shadow-md whitespace-nowrap shrink-0"
                   >
                     Ver Insumos en Alerta →
                   </button>
@@ -2858,9 +2875,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               {/* Stat Cards */}
               <div className={`grid grid-cols-2 ${canViewFinancials ? 'md:grid-cols-4' : 'md:grid-cols-3'} gap-4 tabular-nums`}>
                 {canViewFinancials && (
-                  <div className="p-5 ios-glass-card">
+                  <div className="p-5 surface-card">
                     <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">Ticket Promedio Hoy</div>
-                    <div className="text-2xl lg:text-3xl font-mono font-bold text-[#e8d090]">
+                    <div className="text-2xl lg:text-3xl font-mono font-bold text-accent-bright">
                       {formatMoney(todaySalesCount > 0 ? Math.round(todaySalesCents / todaySalesCount) : 0)}
                     </div>
                     <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1">
@@ -2868,21 +2885,21 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     </div>
                   </div>
                 )}
-                <div className="p-5 ios-glass-card">
+                <div className="p-5 surface-card">
                   <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">Cuentas Abiertas</div>
                   <div className="text-2xl lg:text-3xl font-mono font-bold text-white">{openOrders.length}</div>
                   <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1">{totalOccupiedTables} ubicaciones</div>
                 </div>
-                <div className="p-5 ios-glass-card">
+                <div className="p-5 surface-card">
                   <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">Ocupación Salón</div>
-                  <div className="text-2xl lg:text-3xl font-mono font-bold text-[#25d366]">
+                  <div className="text-2xl lg:text-3xl font-mono font-bold text-success">
                     {openOrders.filter((o) => o.service === 'mesa').length} / 8
                   </div>
                   <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1">Mesas en servicio</div>
                 </div>
-                <div className="p-5 ios-glass-card">
+                <div className="p-5 surface-card">
                   <div className="text-xs uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold mb-1.5">Pendientes KDS</div>
-                  <div className="text-2xl lg:text-3xl font-mono font-bold text-[#e05252]">
+                  <div className="text-2xl lg:text-3xl font-mono font-bold text-danger">
                     {openOrders.filter((o) => ['sent', 'preparing'].includes(o.status)).length}
                   </div>
                   <div className="text-xs text-[rgba(240,230,211,0.68)] mt-1">En cocina y barra</div>
@@ -2892,7 +2909,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               {/* Quick Actions & Recent Activity (role-gated) */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* Quick actions tailored to role */}
-                <div className="p-6 ios-glass-card space-y-3">
+                <div className="p-6 surface-card space-y-3">
                   <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance mb-4">
                     Accesos Rápidos · {ROLE_LABELS[activeRole]}
                   </h3>
@@ -2907,7 +2924,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-[transform,background-color] duration-150"
                     >
                       <div className="flex items-center gap-3 text-left">
-                        <div className="w-10 h-10 rounded-xl bg-[#173c34] text-[#e8d090] flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 rounded-xl bg-success-surface text-accent-bright flex items-center justify-center shrink-0">
                           <Receipt className="w-4 h-4" />
                         </div>
                         <div>
@@ -2915,7 +2932,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           <div className="text-xs text-[rgba(240,230,211,0.66)]">Captura rápida de {state.products.length} productos</div>
                         </div>
                       </div>
-                      <span className="text-sm text-[#c8a84b] font-bold">→</span>
+                      <span className="text-sm text-accent font-bold">→</span>
                     </button>
                   )}
 
@@ -2926,7 +2943,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-[transform,background-color] duration-150"
                     >
                       <div className="flex items-center gap-3 text-left">
-                        <div className="w-10 h-10 rounded-xl bg-white/[0.06] text-[#e8d090] flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 rounded-xl bg-white/[0.06] text-accent-bright flex items-center justify-center shrink-0">
                           <UtensilsCrossed className="w-4 h-4" />
                         </div>
                         <div>
@@ -2934,7 +2951,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           <div className="text-xs text-[rgba(240,230,211,0.66)]">Zonas, tiempos de estancia y acción en 1 toque</div>
                         </div>
                       </div>
-                      <span className="text-sm text-[#c8a84b] font-bold">→</span>
+                      <span className="text-sm text-accent font-bold">→</span>
                     </button>
                   )}
 
@@ -2945,7 +2962,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-[transform,background-color] duration-150"
                     >
                       <div className="flex items-center gap-3 text-left">
-                        <div className="w-10 h-10 rounded-xl bg-[#e5a43b]/15 text-[#e5a43b] flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 rounded-xl bg-warning/15 text-warning flex items-center justify-center shrink-0">
                           <Flame className="w-4 h-4" />
                         </div>
                         <div>
@@ -2953,7 +2970,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           <div className="text-xs text-[rgba(240,230,211,0.66)]">Tablero en vivo de preparación y entregas</div>
                         </div>
                       </div>
-                      <span className="text-sm text-[#c8a84b] font-bold">→</span>
+                      <span className="text-sm text-accent font-bold">→</span>
                     </button>
                   )}
 
@@ -2964,7 +2981,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-[transform,background-color] duration-150"
                     >
                       <div className="flex items-center gap-3 text-left">
-                        <div className="w-10 h-10 rounded-xl bg-[#25d366]/15 text-[#25d366] flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 rounded-xl bg-success/15 text-success flex items-center justify-center shrink-0">
                           <DollarSign className="w-4 h-4" />
                         </div>
                         <div>
@@ -2972,7 +2989,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           <div className="text-xs text-[rgba(240,230,211,0.66)]">Efectivo, tarjeta, arqueo de turno e imprimir tickets</div>
                         </div>
                       </div>
-                      <span className="text-sm text-[#c8a84b] font-bold">→</span>
+                      <span className="text-sm text-accent font-bold">→</span>
                     </button>
                   )}
 
@@ -2983,21 +3000,21 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       className="w-full min-h-[56px] flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.99] border border-white/10 transition-[transform,background-color] duration-150"
                     >
                       <div className="flex items-center gap-3 text-left">
-                        <div className="w-10 h-10 rounded-xl bg-[#c8a84b]/15 text-[#e8d090] flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 rounded-xl bg-accent/15 text-accent-bright flex items-center justify-center shrink-0">
                           <Settings className="w-4 h-4" />
                         </div>
                         <div>
                           <div className="text-sm font-bold text-white">Administración, Precios y Empleados</div>
-                          <div className="text-xs text-[#e8d090]">Solo rol Administrador · Catálogo y personal</div>
+                          <div className="text-xs text-accent-bright">Solo rol Administrador · Catálogo y personal</div>
                         </div>
                       </div>
-                      <span className="text-sm text-[#c8a84b] font-bold">→</span>
+                      <span className="text-sm text-accent font-bold">→</span>
                     </button>
                   )}
                 </div>
 
                 {/* Recent Activity */}
-                <div className="p-6 ios-glass-card">
+                <div className="p-6 surface-card">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">Comandas Activas en Sala</h3>
                     <span className="text-xs text-[rgba(240,230,211,0.68)] tabular-nums">{openOrders.length} pendientes</span>
@@ -3022,14 +3039,14 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               setView('kitchen');
                             }
                           }}
-                          className="w-full text-left flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 hover:border-[#c8a84b]/60 active:scale-[0.99] transition-[transform,border-color,background-color] duration-150"
+                          className="w-full text-left flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 hover:border-accent/60 active:scale-[0.99] transition-[transform,border-color,background-color] duration-150"
                         >
                           <div>
                             <div className="text-sm font-bold text-white flex items-center gap-2 tabular-nums">
                               <span>Cuenta #{order.number}</span>
-                              <span className="text-xs text-[#e8d090]">· {locationLabel(order.service, order.location)}</span>
+                              <span className="text-xs text-accent-bright">· {locationLabel(order.service, order.location)}</span>
                               {order.priority === 'alta' && (
-                                <span className="px-1.5 py-0.5 rounded-lg text-xs bg-[#e05252] text-white font-bold">ALTA</span>
+                                <span className="px-1.5 py-0.5 rounded-lg text-xs bg-danger text-white font-bold">ALTA</span>
                               )}
                             </div>
                             <div className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5 tabular-nums">
@@ -3038,9 +3055,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           </div>
                           <div className="text-right tabular-nums">
                             {canViewFinancials || canViewPos ? (
-                              <div className="font-mono font-bold text-sm text-[#e8d090]">{formatMoney(order.totalCents)}</div>
+                              <div className="font-mono font-bold text-sm text-accent-bright">{formatMoney(order.totalCents)}</div>
                             ) : (
-                              <div className="font-mono font-bold text-sm text-[#e8d090]">{order.items.reduce((s, i) => s + i.qty, 0)} uds</div>
+                              <div className="font-mono font-bold text-sm text-accent-bright">{order.items.reduce((s, i) => s + i.qty, 0)} uds</div>
                             )}
                             <span className="text-xs font-bold text-[rgba(240,230,211,0.68)] uppercase">{order.status}</span>
                           </div>
@@ -3054,7 +3071,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               {/* Real-time Admin Sales Analytics Dashboard (Daily Sales Volume & Top Products) */}
               {canViewReports && (
                 <div className="pt-2">
-                  <Suspense fallback={<div className="p-8 text-center text-[#d4af37]">Cargando analítica de ventas...</div>}>
+                  <Suspense fallback={<div className="p-8 text-center text-accent">Cargando analítica de ventas...</div>}>
                     <SalesDashboard
                       state={state}
                       isLiveCloud={isOnline && Boolean(firebaseUser)}
@@ -3070,7 +3087,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               {/* POS Operations Dashboard: Financial Trends & Inventory Levels (role-scoped) */}
               {(canViewFinancials || canViewInventory) && (
                 <div className="pt-2">
-                  <Suspense fallback={<div className="p-8 text-center text-[#d4af37]">Cargando panel operativo...</div>}>
+                  <Suspense fallback={<div className="p-8 text-center text-accent">Cargando panel operativo...</div>}>
                     <PosDashboardPanel
                       state={state}
                       canViewInventory={canViewInventory}
@@ -3092,10 +3109,10 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           {view === 'pos' && (
             <div className="space-y-4 pb-20 xl:pb-4">
               {/* iOS 1-Tap Service & Location Selector Bar */}
-              <div className="p-4 ios-glass-card space-y-3">
+              <div className="p-4 surface-card space-y-3">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   {/* Segmented Service Type Pills */}
-                  <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 overflow-x-auto">
+                  <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-surface-bg/70 border border-white/10 overflow-x-auto">
                     {(
                       [
                         { id: 'mesa', label: 'Salón (Mesa)' },
@@ -3128,7 +3145,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         }}
                         className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors duration-150 whitespace-nowrap shrink-0 ${
                           currentService === svc.id
-                            ? 'bg-[#c8a84b] text-[#0a0a0b]'
+                            ? 'bg-accent text-label-inverse'
                             : 'text-[rgba(240,230,211,0.75)] hover:text-white'
                         }`}
                       >
@@ -3144,8 +3161,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       onClick={startNewAccount}
                       className={`flex-none min-h-[40px] px-3.5 py-1.5 rounded-2xl border text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
                         !currentOrderId
-                          ? 'bg-[#173c34] text-[#e8d090] border-[#c8a84b]'
-                          : 'bg-white/[0.04] text-[#e8d090] border-white/15 hover:border-[#c8a84b]'
+                          ? 'bg-success-surface text-accent-bright border-accent'
+                          : 'bg-white/[0.04] text-accent-bright border-white/15 hover:border-accent'
                       }`}
                     >
                       <Plus className="w-3.5 h-3.5" /> Nueva Cuenta
@@ -3159,14 +3176,14 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           onClick={() => loadOrderIntoDraft(o)}
                           className={`flex-none min-h-[40px] px-3 py-1.5 rounded-2xl border text-xs transition-colors flex items-center gap-1.5 tabular-nums whitespace-nowrap ${
                             active
-                              ? 'bg-[#173c34] border-[#25d366]/70 text-white font-bold shadow-md'
-                              : 'bg-white/[0.04] border-white/10 text-[#f0e6d3] hover:border-[#c8a84b]/60'
+                              ? 'bg-success-surface border-success/70 text-white font-bold shadow-md'
+                              : 'bg-white/[0.04] border-white/10 text-label-primary hover:border-accent/60'
                           }`}
                         >
                           <span className="font-bold">#{o.number}</span>
                           <span className="text-[rgba(240,230,211,0.68)]">·</span>
                           <span>{locationLabel(o.service, o.location)}</span>
-                          <span className="font-mono font-bold text-[#e8d090]">{formatMoney(o.totalCents)}</span>
+                          <span className="font-mono font-bold text-accent-bright">{formatMoney(o.totalCents)}</span>
                         </button>
                       );
                     })}
@@ -3197,15 +3214,15 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         }}
                         className={`flex-none min-h-[44px] px-3.5 py-1.5 rounded-2xl border text-xs transition-colors duration-150 flex items-center gap-2 tabular-nums whitespace-nowrap ${
                           isSelectedLoc
-                            ? 'bg-[#c8a84b]/20 border-[#c8a84b] text-white font-bold'
+                            ? 'bg-accent/20 border-accent text-white font-bold'
                             : locOrders.length > 0
-                            ? 'bg-[#173c34]/50 border-[#25d366]/40 text-white hover:border-[#c8a84b]'
-                            : 'bg-[#0a0a0b]/55 border-white/10 text-[rgba(240,230,211,0.75)] hover:border-white/30'
+                            ? 'bg-success-surface/50 border-success/40 text-white hover:border-accent'
+                            : 'bg-surface-bg/55 border-white/10 text-[rgba(240,230,211,0.75)] hover:border-white/30'
                         }`}
                       >
                         <span>{opt.label}</span>
                         {locOrders.length > 0 ? (
-                          <span className="font-mono font-bold text-[#25d366]">{formatMoney(locSum)}</span>
+                          <span className="font-mono font-bold text-success">{formatMoney(locSum)}</span>
                         ) : (
                           <span className="text-xs text-[rgba(240,230,211,0.66)]">Libre</span>
                         )}
@@ -3220,7 +3237,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 {/* Product catalog column */}
                 <div className="xl:col-span-8 space-y-4 min-w-0">
                   {/* Search Bar + Manual Off-Menu Item Action */}
-                  <div className="p-3.5 ios-glass-card flex flex-col sm:flex-row gap-2.5">
+                  <div className="p-3.5 surface-card flex flex-col sm:flex-row gap-2.5">
                     <div className="relative flex-1">
                       <input
                         type="text"
@@ -3228,7 +3245,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder="Buscar platillo, bebida o clave (ej. 701, 729)..."
                         aria-label="Buscar producto en catálogo POS"
-                        className="w-full min-h-[44px] pl-10 pr-10 py-2.5 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-sm text-white placeholder-[rgba(240,230,211,0.45)] focus:outline-none focus:border-[#c8a84b]"
+                        className="w-full min-h-[44px] pl-10 pr-10 py-2.5 rounded-2xl bg-surface-bg/70 border border-white/10 text-sm text-white placeholder-[rgba(240,230,211,0.45)] focus:outline-none focus:border-accent"
                       />
                       <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-[rgba(240,230,211,0.55)]" />
                       {searchQuery && (
@@ -3247,7 +3264,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       onClick={() => {
                         setManualItemModalOpen(true);
                       }}
-                      className="min-h-[44px] px-4 py-2 rounded-2xl bg-[#c8a84b]/15 hover:bg-[#c8a84b] text-[#e8d090] hover:text-[#0a0a0b] border border-[#c8a84b]/45 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+                      className="min-h-[44px] px-4 py-2 rounded-2xl bg-accent/15 hover:bg-accent text-accent-bright hover:text-label-inverse border border-accent/45 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
                     >
                       <Plus className="w-4 h-4 shrink-0" /> Artículo Manual
                     </button>
@@ -3255,9 +3272,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
                   {/* Quick-Fire Favorites Strip ("Más Pedidos") */}
                   {quickFireProducts.length > 0 && !searchQuery && (
-                    <div className="p-4 ios-glass-card space-y-2.5">
+                    <div className="p-4 surface-card space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs uppercase tracking-[0.06em] font-bold text-[#e8d090] inline-flex items-center gap-1.5">
+                        <span className="text-xs uppercase tracking-[0.06em] font-bold text-accent-bright inline-flex items-center gap-1.5">
                           <Sparkles className="w-3.5 h-3.5 shrink-0" /> Más Pedidos (1 Toque)
                         </span>
                         <span className="text-xs text-[rgba(240,230,211,0.68)]">Acceso instantáneo</span>
@@ -3272,8 +3289,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               onClick={() => handleAddProduct(qp)}
                               className={`flex-none min-h-[54px] px-3.5 py-2 rounded-2xl border text-left transition-[transform,background-color,border-color] duration-150 active:scale-[0.97] ${
                                 qtyInCart > 0
-                                  ? 'bg-[#173c34]/85 border-[#c8a84b] text-white'
-                                  : 'bg-white/[0.04] border-white/10 hover:border-[#c8a84b]/60 text-white'
+                                  ? 'bg-success-surface/85 border-accent text-white'
+                                  : 'bg-white/[0.04] border-white/10 hover:border-accent/60 text-white'
                               }`}
                             >
                               <div className="text-xs font-bold truncate max-w-[140px]">
@@ -3282,7 +3299,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                   aria-hidden={qtyInCart <= 0}
                                   className={
                                     qtyInCart > 0
-                                      ? 'text-[#25d366] mr-1 tabular-nums'
+                                      ? 'text-success mr-1 tabular-nums'
                                       : 'hidden'
                                   }
                                 >
@@ -3290,7 +3307,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                 </span>
                                 <span>{qp.name}</span>
                               </div>
-                              <div className="text-xs font-mono font-bold text-[#e8d090] tabular-nums mt-0.5">
+                              <div className="text-xs font-mono font-bold text-accent-bright tabular-nums mt-0.5">
                                 {formatMoney(qp.priceCents)}
                               </div>
                             </button>
@@ -3324,40 +3341,30 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       onClearSearch={() => setSearchQuery('')}
                     />
 
-                    <div className="pos-product-grid-wrap flex-1 w-full min-w-0 p-3 sm:p-4 ios-glass-card">
-                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs text-[rgba(240,230,211,0.72)]">
-                        <span className="font-semibold truncate min-w-0">
-                          {searchQuery.trim()
-                            ? `Búsqueda: "${searchQuery.trim()}" (${filteredProducts.length})`
+                    <div className="pos-product-grid-wrap flex-1 w-full min-w-0 p-3 sm:p-4 surface-card">
+                      <PosCatalogHeader
+                        title={
+                          searchQuery.trim()
+                            ? `Búsqueda: "${searchQuery.trim()}"`
                             : `${selectedMainCategory}${
                                 selectedSubcategory !== 'Todas' ? ` › ${selectedSubcategory}` : ''
-                              }${selectedGroupFilter !== 'Todos' ? ` › ${selectedGroupFilter}` : ''} (${filteredProducts.length})`}
-                        </span>
-                        <div className="flex items-center gap-3 shrink-0">
-                          {(selectedSubcategory !== 'Todas' || selectedGroupFilter !== 'Todos' || searchQuery.trim()) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSearchQuery('');
-                                setSelectedSubcategory('Todas');
-                                setSelectedGroupFilter('Todos');
-                              }}
-                              className="text-xs font-bold text-[#25d366] hover:underline"
-                            >
-                              Ver toda {selectedMainCategory}
-                            </button>
-                          )}
-                          {canViewAdmin && (
-                            <button
-                              type="button"
-                              onClick={handleNavigateToAdmin}
-                              className="text-[#e8d090] hover:underline font-semibold inline-flex items-center gap-1"
-                            >
-                              <Settings className="w-3.5 h-3.5" /> Administrar
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                              }${selectedGroupFilter !== 'Todos' ? ` › ${selectedGroupFilter}` : ''}`
+                        }
+                        count={filteredProducts.length}
+                        showReset={Boolean(
+                          selectedSubcategory !== 'Todas' ||
+                            selectedGroupFilter !== 'Todos' ||
+                            searchQuery.trim()
+                        )}
+                        resetLabel={`Ver toda ${selectedMainCategory}`}
+                        onReset={() => {
+                          setSearchQuery('');
+                          setSelectedSubcategory('Todas');
+                          setSelectedGroupFilter('Todos');
+                        }}
+                        canViewAdmin={canViewAdmin}
+                        onOpenAdmin={handleNavigateToAdmin}
+                      />
 
                       {filteredProducts.length === 0 ? (
                         <div className="py-16 text-center text-[rgba(240,230,211,0.68)] text-sm">
@@ -3386,7 +3393,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 {/* Order builder / Sticky Cart sidebar */}
                 <div
                   id="pos-comanda-panel"
-                  className="xl:col-span-4 xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto p-4 sm:p-5 ios-glass-card space-y-4 min-w-0"
+                  className="xl:col-span-4 xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto p-4 sm:p-5 surface-card space-y-4 min-w-0"
                 >
                   <div className="flex items-center justify-between pb-3 border-b border-white/10">
                     <div>
@@ -3395,12 +3402,12 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           {currentOrderId ? `Cuenta #${selectedOrder?.number || ''}` : 'Nueva Comanda'}
                         </h3>
                         {currentOrderId && hasUnsavedOrderChanges && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#e5a43b]/20 text-[#e8d090] border border-[#e5a43b]/40 text-[10px] font-bold uppercase tracking-wider">
+                          <span className="px-2 py-0.5 rounded-full bg-warning/20 text-accent-bright border border-warning/40 text-caption font-bold uppercase tracking-wider">
                             Cambios sin enviar
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-[#e8d090] font-medium">
+                      <p className="text-xs text-accent-bright font-medium">
                         {locationLabel(currentService, currentTable)}
                       </p>
                     </div>
@@ -3422,7 +3429,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                             setPriority('normal');
                             setDeliveryData({ name: '', phone: '', address: '', reference: '' });
                           }}
-                          className="min-h-[38px] px-3 py-1 rounded-xl text-xs font-semibold bg-[#e05252]/15 text-[#e05252] hover:bg-[#e05252]/25"
+                          className="min-h-[38px] px-3 py-1 rounded-xl text-xs font-semibold bg-danger/15 text-danger hover:bg-danger/25"
                         >
                           Vaciar
                         </button>
@@ -3431,7 +3438,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         <button
                           type="button"
                           onClick={() => loadOrderIntoDraft(selectedOrder, true)}
-                          className="min-h-[38px] px-3 py-1 rounded-xl text-xs font-semibold bg-white/[0.06] text-[#e8d090] hover:bg-white/[0.12] border border-white/10"
+                          className="min-h-[38px] px-3 py-1 rounded-xl text-xs font-semibold bg-white/[0.06] text-accent-bright hover:bg-white/[0.12] border border-white/10"
                         >
                           Descartar
                         </button>
@@ -3447,8 +3454,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         onClick={startNewAccount}
                         className={`flex-none min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold border transition-colors ${
                           !currentOrderId
-                            ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b]'
-                            : 'bg-white/[0.04] text-[#e8d090] border-white/10'
+                            ? 'bg-accent text-label-inverse border-accent'
+                            : 'bg-white/[0.04] text-accent-bright border-white/10'
                         }`}
                       >
                         + Nueva aquí
@@ -3460,8 +3467,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           onClick={() => loadOrderIntoDraft(o)}
                           className={`flex-none min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold border tabular-nums transition-colors ${
                             currentOrderId === o.id
-                              ? 'bg-[#173c34] text-white border-[#25d366]'
-                              : 'bg-white/[0.04] text-[#f0e6d3] border-white/10'
+                              ? 'bg-success-surface text-white border-success'
+                              : 'bg-white/[0.04] text-label-primary border-white/10'
                           }`}
                         >
                           #{o.number} · {formatMoney(o.totalCents)}
@@ -3479,7 +3486,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         type="text"
                         value={waiter}
                         onChange={(e) => setWaiter(e.target.value)}
-                        className="w-full min-h-[42px] px-3 py-1.5 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-white focus:outline-none focus:border-[#c8a84b]"
+                        className="w-full min-h-[42px] px-3 py-1.5 rounded-2xl bg-surface-bg/70 border border-white/10 text-white focus:outline-none focus:border-accent"
                       />
                     </div>
                     <div className="col-span-5">
@@ -3490,8 +3497,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         onClick={() => setPriority((p) => (p === 'normal' ? 'alta' : 'normal'))}
                         className={`w-full min-h-[42px] px-3 py-1.5 rounded-2xl border font-bold text-xs transition-colors flex items-center justify-center gap-1 ${
                           priority === 'alta'
-                            ? 'bg-[#e05252]/20 border-[#e05252] text-[#e05252]'
-                            : 'bg-[#0a0a0b]/70 border-white/10 text-[#f0e6d3]'
+                            ? 'bg-danger/20 border-danger text-danger'
+                            : 'bg-surface-bg/70 border-white/10 text-label-primary'
                         }`}
                       >
                         <Flame className="w-3.5 h-3.5" />
@@ -3512,40 +3519,40 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         value={deliveryData.name}
                         onChange={(e) => setDeliveryData((prev) => ({ ...prev, name: e.target.value }))}
                         placeholder="Nombre del cliente para identificar ticket..."
-                        className="w-full min-h-[40px] px-3 py-1.5 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-white placeholder-[rgba(240,230,211,0.48)] focus:outline-none focus:border-[#c8a84b]"
+                        className="w-full min-h-[40px] px-3 py-1.5 rounded-2xl bg-surface-bg/70 border border-white/10 text-white placeholder-[rgba(240,230,211,0.48)] focus:outline-none focus:border-accent"
                       />
                     </div>
                   )}
 
                   {/* Domicilio customer data fields if delivery service is chosen */}
                   {currentService === 'domicilio' && (
-                    <div className="p-3 bg-[#0a0a0b]/60 rounded-2xl border border-white/10 space-y-2 text-xs">
-                      <div className="font-bold text-[#e8d090]">Datos de Entrega a Domicilio</div>
+                    <div className="p-3 bg-surface-bg/60 rounded-2xl border border-white/10 space-y-2 text-xs">
+                      <div className="font-bold text-accent-bright">Datos de Entrega a Domicilio</div>
                       <div className="grid grid-cols-2 gap-2">
                         <input
                           placeholder="Nombre del cliente *"
                           value={deliveryData.name}
                           onChange={(e) => setDeliveryData((prev) => ({ ...prev, name: e.target.value }))}
-                          className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-[#161618] border border-white/10 text-white"
+                          className="min-h-[44px] px-2.5 py-1.5 rounded-xl bg-surface-elevated border border-white/10 text-white"
                         />
                         <input
                           placeholder="Teléfono *"
                           value={deliveryData.phone}
                           onChange={(e) => setDeliveryData((prev) => ({ ...prev, phone: e.target.value }))}
-                          className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-[#161618] border border-white/10 text-white"
+                          className="min-h-[44px] px-2.5 py-1.5 rounded-xl bg-surface-elevated border border-white/10 text-white"
                         />
                       </div>
                       <input
                         placeholder="Dirección completa y calle *"
                         value={deliveryData.address}
                         onChange={(e) => setDeliveryData((prev) => ({ ...prev, address: e.target.value }))}
-                        className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl bg-[#161618] border border-white/10 text-white"
+                        className="w-full min-h-[44px] px-2.5 py-1.5 rounded-xl bg-surface-elevated border border-white/10 text-white"
                       />
                       <input
                         placeholder="Referencia (ej. Portón negro, entre calle X e Y)"
                         value={deliveryData.reference}
                         onChange={(e) => setDeliveryData((prev) => ({ ...prev, reference: e.target.value }))}
-                        className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl bg-[#161618] border border-white/10 text-white"
+                        className="w-full min-h-[44px] px-2.5 py-1.5 rounded-xl bg-surface-elevated border border-white/10 text-white"
                       />
                     </div>
                   )}
@@ -3556,7 +3563,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       Desliza un artículo a la izquierda para quitarlo de la comanda.
                     </p>
                   )}
-                  <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+                  <div className="space-y-2 max-h-[300px] overflow-y-auto overscroll-contain pr-1">
                     {cart.length === 0 ? (
                       <div className="py-10 text-center text-[rgba(240,230,211,0.68)] text-xs">
                         Toca productos del catálogo para armar la comanda.
@@ -3591,7 +3598,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       onChange={(e) => setGeneralNote(e.target.value)}
                       placeholder="Nota general para cocina o barra..."
                       aria-label="Nota general para cocina o barra"
-                      className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.48)] focus:outline-none focus:border-[#c8a84b]"
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-surface-bg/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.48)] focus:outline-none focus:border-accent"
                     />
                   </div>
 
@@ -3602,7 +3609,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       <span>{formatMoney(subtotalCents(cart))}</span>
                     </div>
                     {selectedOrder && selectedOrder.discountCents > 0 && (
-                      <div className="flex items-center justify-between text-[#25d366] font-bold gap-2">
+                      <div className="flex items-center justify-between text-success font-bold gap-2">
                         <span className="flex items-center gap-2">
                           <span>Descuento autorizado</span>
                           {canApplyDiscount && (
@@ -3610,14 +3617,14 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               <button
                                 type="button"
                                 onClick={handleApplyDiscount}
-                                className="text-[#e8d090] hover:underline"
+                                className="text-accent-bright hover:underline"
                               >
                                 Editar
                               </button>
                               <button
                                 type="button"
                                 onClick={() => void handleClearDiscount()}
-                                className="text-[#e05252] hover:underline"
+                                className="text-danger hover:underline"
                               >
                                 Quitar
                               </button>
@@ -3629,7 +3636,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     )}
                     <div className="flex justify-between text-base font-bold text-white pt-1">
                       <span>Total a pagar</span>
-                      <span className="font-mono text-[#e8d090]">
+                      <span className="font-mono text-accent-bright">
                         {formatMoney(totalCents(cart, selectedOrder?.discountCents || 0))}
                       </span>
                     </div>
@@ -3640,9 +3647,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     type="button"
                     disabled={cart.length === 0 || isOrderMutating}
                     onClick={() => void handleSendOrder()}
-                    className="w-full min-h-[48px] py-3.5 rounded-2xl bg-[#173c34] hover:bg-[#28584c] active:scale-[0.98] text-white font-bold text-sm shadow-lg disabled:opacity-40 disabled:cursor-not-allowed transition-[transform,background-color,opacity] duration-150 border border-[#c8a84b]/45 flex items-center justify-center gap-2"
+                    className="w-full min-h-[48px] py-3.5 rounded-2xl bg-success-surface hover:bg-[#28584c] active:scale-[0.98] text-white font-bold text-sm shadow-lg disabled:opacity-40 disabled:cursor-not-allowed transition-[transform,background-color,opacity] duration-150 border border-accent/45 flex items-center justify-center gap-2"
                   >
-                    <Flame className="w-4 h-4 text-[#e8d090]" />
+                    <Flame className="w-4 h-4 text-accent-bright" />
                     <span>
                       {isOrderMutating
                         ? 'Confirmando pedido en servidor...'
@@ -3659,20 +3666,20 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       onClick={handleMoveTable}
                       className="min-h-[44px] py-2 px-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] text-white border border-white/10 font-semibold flex items-center justify-center gap-1.5"
                     >
-                      <ArrowRightLeft className="w-3.5 h-3.5 text-[#e8d090]" /> Mover / Unir
+                      <ArrowRightLeft className="w-3.5 h-3.5 text-accent-bright" /> Mover / Unir
                     </button>
                     <button
                       type="button"
                       onClick={handleSplitOrder}
                       className="min-h-[44px] py-2 px-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] text-white border border-white/10 font-semibold flex items-center justify-center gap-1.5"
                     >
-                      <Scissors className="w-3.5 h-3.5 text-[#e8d090]" /> Dividir Cuenta
+                      <Scissors className="w-3.5 h-3.5 text-accent-bright" /> Dividir Cuenta
                     </button>
                     {canApplyDiscount && (
                       <button
                         type="button"
                         onClick={handleApplyDiscount}
-                        className="min-h-[44px] py-2 px-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] text-[#e8d090] border border-white/10 font-semibold flex items-center justify-center gap-1.5"
+                        className="min-h-[44px] py-2 px-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] text-accent-bright border border-white/10 font-semibold flex items-center justify-center gap-1.5"
                       >
                         <Tag className="w-3.5 h-3.5" /> Descuento
                       </button>
@@ -3681,7 +3688,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       <button
                         type="button"
                         onClick={handleCancelAccount}
-                        className="min-h-[44px] py-2 px-3 rounded-2xl bg-[#e05252]/10 hover:bg-[#e05252]/20 text-[#e05252] border border-[#e05252]/25 font-semibold flex items-center justify-center gap-1.5"
+                        className="min-h-[44px] py-2 px-3 rounded-2xl bg-danger/10 hover:bg-danger/20 text-danger border border-danger/25 font-semibold flex items-center justify-center gap-1.5"
                       >
                         <Ban className="w-3.5 h-3.5" /> Cancelar Cuenta
                       </button>
@@ -3694,7 +3701,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       <button
                         type="button"
                         onClick={handleOpenDraftPreCheck}
-                        className="min-h-[44px] py-2.5 px-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] active:scale-[0.98] border border-white/15 text-[#e8d090] font-bold text-xs transition-[transform,background-color] duration-150 flex items-center justify-center gap-1.5"
+                        className="min-h-[44px] py-2.5 px-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] active:scale-[0.98] border border-white/15 text-accent-bright font-bold text-xs transition-[transform,background-color] duration-150 flex items-center justify-center gap-1.5"
                       >
                         <FileText className="w-4 h-4" /> Pre-cuenta
                       </button>
@@ -3705,7 +3712,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                             setPayOrderId(currentOrderId);
                             setView('cash');
                           }}
-                          className="min-h-[44px] py-2.5 px-3 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] active:scale-[0.98] text-[#0a0a0b] font-bold text-xs transition-[transform,background-color] duration-150 shadow-md flex items-center justify-center gap-1.5"
+                          className="min-h-[44px] py-2.5 px-3 rounded-2xl bg-accent hover:bg-accent-bright active:scale-[0.98] text-label-inverse font-bold text-xs transition-[transform,background-color] duration-150 shadow-md flex items-center justify-center gap-1.5"
                         >
                           <DollarSign className="w-4 h-4" /> Cobrar en Caja
                         </button>
@@ -3719,40 +3726,15 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 </div>
               </div>
 
-              {/* Mobile / Tablet Floating Comanda Summary Bar */}
-              {cart.length > 0 && (
-                <div className="xl:hidden fixed bottom-[calc(74px+env(safe-area-inset-bottom,0px))] lg:bottom-5 left-3 right-3 lg:left-[284px] lg:right-6 z-40 ios-glass-modal px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2.5 sm:gap-3 border-[#c8a84b]/45">
-                  <button
-                    type="button"
-                    onClick={() => setComandaSheetOpen(true)}
-                    className="min-w-0 flex-1 text-left tabular-nums"
-                  >
-                    <div className="text-xs font-bold text-white truncate">
-                      {cart.reduce((s, i) => s + i.qty, 0)} art. · {locationLabel(currentService, currentTable)}
-                    </div>
-                    <div className="text-sm font-mono font-bold text-[#e8d090]">
-                      {formatMoney(totalCents(cart, selectedOrder?.discountCents || 0))}
-                    </div>
-                  </button>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setComandaSheetOpen(true)}
-                      className="min-h-[44px] px-3 py-1.5 rounded-2xl bg-white/[0.08] text-white text-xs font-semibold whitespace-nowrap"
-                    >
-                      Ver Comanda
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isOrderMutating}
-                      onClick={() => void handleSendOrder()}
-                      className="min-h-[44px] px-4 py-1.5 rounded-2xl bg-[#25d366] text-[#0a0a0b] text-xs font-bold disabled:opacity-50 whitespace-nowrap"
-                    >
-                      {isOrderMutating ? 'Confirmando...' : 'Enviar'}
-                    </button>
-                  </div>
-                </div>
-              )}
+              <PosFloatingComandaBar
+                itemCount={cart.reduce((s, i) => s + i.qty, 0)}
+                service={currentService}
+                table={currentTable}
+                totalCents={totalCents(cart, selectedOrder?.discountCents || 0)}
+                isMutating={isOrderMutating}
+                onOpenSheet={() => setComandaSheetOpen(true)}
+                onSendOrder={() => void handleSendOrder()}
+              />
 
               <PosComandaSheet
                 open={comandaSheetOpen}
@@ -3768,7 +3750,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
           {/* VIEW 3: FAST iOS TABLES MAP */}
           {view === 'tables' && (
-            <Suspense fallback={<div className="p-8 text-center text-xs text-[#c8a84b]">Cargando mapa de mesas...</div>}>
+            <Suspense fallback={<div className="p-8 text-center text-xs text-accent">Cargando mapa de mesas...</div>}>
               <TableMap
                 openOrders={openOrders}
                 openOrdersByLocation={openOrdersByLocation}
@@ -3790,7 +3772,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
           {/* VIEW 4: KITCHEN / KDS */}
           {view === 'kitchen' && (
-            <Suspense fallback={<div className="p-8 text-center text-xs text-[#c8a84b]">Cargando KDS cocina...</div>}>
+            <Suspense fallback={<div className="p-8 text-center text-xs text-accent">Cargando KDS cocina...</div>}>
               <KitchenView
                 openOrders={openOrders}
                 kitchenStation={kitchenStation}
@@ -3813,7 +3795,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
           {/* VIEW 5: CASH & SETTLEMENT */}
           {view === 'cash' && (
-            <Suspense fallback={<div className="p-8 text-center text-xs text-[#c8a84b]">Cargando módulo de caja...</div>}>
+            <Suspense fallback={<div className="p-8 text-center text-xs text-accent">Cargando módulo de caja...</div>}>
               <CashierView
                 state={state}
                 setState={setState}
@@ -3842,7 +3824,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
           {/* VIEW 5B: ORDER HISTORY */}
           {view === 'history' && (
-            <Suspense fallback={<div className="p-8 text-center text-[#d4af37]">Cargando historial de pedidos...</div>}>
+            <Suspense fallback={<div className="p-8 text-center text-accent">Cargando historial de pedidos...</div>}>
               <OrderHistoryView
                 state={state}
                 firebaseUser={firebaseUser}
@@ -3855,7 +3837,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
           {/* VIEW 6: INVENTORY & STOCK */}
           {view === 'inventory' && (
-            <Suspense fallback={<div className="p-8 text-center text-[#d4af37]">Cargando inventario...</div>}>
+            <Suspense fallback={<div className="p-8 text-center text-accent">Cargando inventario...</div>}>
               <InventoryManagementView
                 state={state}
                 setState={setState}
@@ -3870,7 +3852,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
           {/* VIEW 7: REPORTS & PERFORMANCE ANALYTICS WITH RECHARTS */}
           {view === 'reports' && (
-            <Suspense fallback={<div className="p-8 text-center text-[#d4af37]">Cargando reportes...</div>}>
+            <Suspense fallback={<div className="p-8 text-center text-accent">Cargando reportes...</div>}>
               <PosAnalyticsDashboard
                 state={state}
                 historyStatus={salesHistoryState}
@@ -3881,7 +3863,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
           {/* VIEW 8: ADMIN DASHBOARD */}
           {view === 'admin' && (
-            <Suspense fallback={<div className="p-8 text-center text-[#d4af37]">Cargando panel admin...</div>}>
+            <Suspense fallback={<div className="p-8 text-center text-accent">Cargando panel admin...</div>}>
               <AdminDashboard
                 state={state}
                 setState={setState}
@@ -3975,7 +3957,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="flex-1 min-h-[44px] py-2.5 rounded-2xl bg-[#173c34] hover:bg-[#28584c] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                  className="flex-1 min-h-[44px] py-2.5 rounded-2xl bg-success-surface hover:bg-[#28584c] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <Printer className="w-4 h-4" /> Imprimir Pre-cuenta
                 </button>
@@ -4026,7 +4008,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-[#e8d090] font-semibold">{itemNoteModal.name}</p>
+            <p className="text-xs text-accent-bright font-semibold">{itemNoteModal.name}</p>
 
             <div className="flex flex-wrap gap-2">
               {QUICK_ITEM_MODIFIERS.map((chip) => {
@@ -4041,8 +4023,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     onClick={() => handleToggleQuickModifier(chip)}
                     className={`min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
                       active
-                        ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b]'
-                        : 'bg-white/[0.05] text-[#f0e6d3] border-white/15 hover:border-[#c8a84b]/60'
+                        ? 'bg-accent text-label-inverse border-accent'
+                        : 'bg-white/[0.05] text-label-primary border-white/15 hover:border-accent/60'
                     }`}
                   >
                     {chip}
@@ -4069,8 +4051,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         onClick={() => handleToggleQuickModifier(mod.name)}
                         className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
                           active
-                            ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b]'
-                            : 'bg-white/[0.04] text-[#e8d090] border-white/15 hover:border-[#c8a84b]/60'
+                            ? 'bg-accent text-label-inverse border-accent'
+                            : 'bg-white/[0.04] text-accent-bright border-white/15 hover:border-accent/60'
                         }`}
                       >
                         {mod.name}
@@ -4091,7 +4073,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     <button
                       type="button"
                       onClick={() => setItemNoteValue('')}
-                      className="text-[#e05252] hover:underline font-semibold inline-flex items-center gap-1"
+                      className="text-danger hover:underline font-semibold inline-flex items-center gap-1"
                     >
                       <RotateCcw className="w-3 h-3" /> Limpiar
                     </button>
@@ -4106,7 +4088,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         handleOpenCartItemModifiers(target, idx);
                       }
                     }}
-                    className="text-[#c8a84b] hover:underline font-semibold"
+                    className="text-accent hover:underline font-semibold"
                   >
                     Extras con precio →
                   </button>
@@ -4118,7 +4100,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 value={itemNoteValue}
                 onChange={(e) => setItemNoteValue(e.target.value)}
                 placeholder="Ej. Sin verdura, término medio..."
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white text-xs focus:outline-none focus:border-[#c8a84b]"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-surface-bg/75 border border-white/10 text-white text-xs focus:outline-none focus:border-accent"
               />
             </div>
 
@@ -4141,7 +4123,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   setItemNoteModal(null);
                   notify('Nota de cocina actualizada.');
                 }}
-                className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] transition-colors"
+                className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-accent hover:bg-accent-bright text-label-inverse transition-colors"
               >
                 Guardar Nota
               </button>
@@ -4192,7 +4174,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     const opts = locationOptions(s);
                     setMoveTargetLocation(opts[0].value);
                   }}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-surface-bg/75 border border-white/10 text-white"
                 >
                   <option value="mesa">Mesa (Salón)</option>
                   <option value="barra_exterior">Barra Exterior</option>
@@ -4207,7 +4189,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   id="pos-move-location"
                   value={moveTargetLocation}
                   onChange={(e) => setMoveTargetLocation(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-surface-bg/75 border border-white/10 text-white"
                 >
                   {locationOptions(moveTargetService).map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -4229,8 +4211,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               );
               if (targetExisting.length === 0) return null;
               return (
-                <div className="p-3.5 rounded-2xl bg-white/[0.05] border border-[#c8a84b]/35 space-y-2 text-xs">
-                  <div className="font-bold text-[#e8d090]">
+                <div className="p-3.5 rounded-2xl bg-white/[0.05] border border-accent/35 space-y-2 text-xs">
+                  <div className="font-bold text-accent-bright">
                     Ya hay {targetExisting.length} cuenta(s) abierta(s) en {locationLabel(moveTargetService, moveTargetLocation)}:
                   </div>
                   {targetExisting.map((targetOrd) => (
@@ -4241,7 +4223,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       <button
                         type="button"
                         onClick={() => handleConfirmMergeOrders(targetOrd)}
-                        className="min-h-[38px] px-3 py-1 rounded-xl bg-[#c8a84b] text-[#0a0a0b] font-bold inline-flex items-center gap-1"
+                        className="min-h-[38px] px-3 py-1 rounded-xl bg-accent text-label-inverse font-bold inline-flex items-center gap-1"
                       >
                         <Merge className="w-3.5 h-3.5" /> Unir cuentas
                       </button>
@@ -4262,7 +4244,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               <button
                 type="button"
                 onClick={handleConfirmMoveTable}
-                className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#173c34] hover:bg-[#28584c] border border-[#25d366]/40 text-white transition-colors"
+                className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-success-surface hover:bg-[#28584c] border border-success/40 text-white transition-colors"
               >
                 Mover Ubicación
               </button>
@@ -4295,7 +4277,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 ? 'Ajustar Existencia Física'
                 : 'Configurar Umbral de Alerta de Stock Mínimo'}
             </h3>
-            <p className="text-xs text-[#e8d090] font-bold">{inventoryModal.descripcion}</p>
+            <p className="text-xs text-accent-bright font-bold">{inventoryModal.descripcion}</p>
 
             <div className="space-y-3 text-xs">
               <div>
@@ -4314,7 +4296,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   placeholder="Cantidad"
                   value={invQty}
                   onChange={(e) => setInvQty(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white font-mono tabular-nums focus:outline-none focus:border-[#c8a84b]"
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-surface-bg/75 border border-white/10 text-white font-mono tabular-nums focus:outline-none focus:border-accent"
                 />
               </div>
 
@@ -4328,7 +4310,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       placeholder="Costo"
                       value={invCost}
                       onChange={(e) => setInvCost(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white font-mono tabular-nums focus:outline-none focus:border-[#c8a84b]"
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-surface-bg/75 border border-white/10 text-white font-mono tabular-nums focus:outline-none focus:border-accent"
                     />
                   </div>
 
@@ -4340,7 +4322,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       placeholder="Ej. Factura o conteo semanal..."
                       value={invReason}
                       onChange={(e) => setInvReason(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white focus:outline-none focus:border-[#c8a84b]"
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-surface-bg/75 border border-white/10 text-white focus:outline-none focus:border-accent"
                     />
                   </div>
                 </>
@@ -4358,7 +4340,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               <button
                 type="button"
                 onClick={handleSaveInventoryMovement}
-                className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-[#25d366] text-[#0a0a0b] transition-colors"
+                className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-success text-label-inverse transition-colors"
               >
                 Guardar
               </button>
@@ -4483,7 +4465,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 setSavingForcedPin(false);
               }
             }}
-            className="w-full max-w-md ios-glass-modal border-[#c8a84b]/40 p-6 space-y-4 text-left"
+            className="w-full max-w-md ios-glass-modal border-accent/40 p-6 space-y-4 text-left"
           >
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-2xl bg-[#f2a93b]/15 border border-[#f2a93b]/40 flex items-center justify-center text-[#f2a93b] shrink-0">
@@ -4498,7 +4480,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             </div>
 
             {forcePinError && (
-              <div className="p-3 rounded-2xl bg-[#e05252]/15 border border-[#e05252]/40 text-xs text-[#e05252]">
+              <div className="p-3 rounded-2xl bg-danger/15 border border-danger/40 text-xs text-danger">
                 {forcePinError}
               </div>
             )}
@@ -4518,7 +4500,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       setForcePinError(null);
                     }}
                     placeholder="••••"
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/80 border border-white/15 text-white font-mono text-center text-lg tracking-[0.4em] focus:outline-none focus:border-[#c8a84b]"
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-surface-bg/80 border border-white/15 text-white font-mono text-center text-lg tracking-[0.4em] focus:outline-none focus:border-accent"
                     required
                   />
                 </div>
@@ -4536,7 +4518,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       setForcePinError(null);
                     }}
                     placeholder="••••"
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/80 border border-white/15 text-white font-mono text-center text-lg tracking-[0.4em] focus:outline-none focus:border-[#c8a84b]"
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-surface-bg/80 border border-white/15 text-white font-mono text-center text-lg tracking-[0.4em] focus:outline-none focus:border-accent"
                     required
                   />
                 </div>
@@ -4545,7 +4527,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               <button
                 type="submit"
                 disabled={savingForcedPin}
-                className="w-full min-h-[46px] rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] disabled:opacity-50 text-[#0a0a0b] font-bold text-xs uppercase tracking-wider transition-colors"
+                className="w-full min-h-[46px] rounded-2xl bg-accent hover:bg-accent-bright disabled:opacity-50 text-label-inverse font-bold text-xs uppercase tracking-wider transition-colors"
               >
                 {savingForcedPin ? 'Guardando PIN...' : 'Guardar Nuevo PIN y Continuar'}
               </button>
@@ -4629,7 +4611,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               exit={{ x: '-100%' }}
               transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="w-80 max-w-[85vw] h-full bg-[#16191f]/95 backdrop-blur-2xl border-r border-[#d4af37]/30 p-6 flex flex-col justify-between shadow-2xl overflow-y-auto"
+              className="w-80 max-w-[85vw] h-full bg-[#16191f]/95 backdrop-blur-2xl border-r border-accent/30 p-6 flex flex-col justify-between shadow-2xl overflow-y-auto"
             >
               <div className="space-y-6">
                 <div className="flex items-center justify-between pb-4 border-b border-white/10">
@@ -4637,7 +4619,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     <BarbachuLogo className="w-8 h-auto" />
                     <div>
                       <h3 id="nav-drawer-title" className="font-serif font-bold text-lg text-white">BARBACHU</h3>
-                      <p className="text-xs text-[#c8a84b] uppercase tracking-wider">Navegación POS</p>
+                      <p className="text-xs text-accent uppercase tracking-wider">Navegación POS</p>
                     </div>
                   </div>
                   <button
@@ -4651,13 +4633,13 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 </div>
 
                 {/* Operator info card */}
-                <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-[#173c34] text-[#eed889] font-bold text-xs flex items-center justify-center border border-[#d4af37]/40 shrink-0">
+                <div className="p-3.5 rounded-2xl bg-surface-bg/75 border border-white/10 flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-success-surface text-accent-bright font-bold text-xs flex items-center justify-center border border-accent/40 shrink-0">
                     {state.activeUser.avatar}
                   </div>
                   <div className="overflow-hidden min-w-0">
                     <div className="text-xs font-bold text-white truncate">{state.activeUser.name}</div>
-                    <div className="text-xs text-[#c8a84b] uppercase">{ROLE_LABELS[state.activeUser.role]} · {state.activeUser.area}</div>
+                    <div className="text-xs text-accent uppercase">{ROLE_LABELS[state.activeUser.role]} · {state.activeUser.area}</div>
                   </div>
                 </div>
 
@@ -4720,7 +4702,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     setIsNavDrawerOpen(false);
                     setIsDeviceModalOpen(true);
                   }}
-                  className="w-full min-h-[44px] px-4 rounded-2xl bg-[#173c34] hover:bg-[#28584c] border border-[#c8a84b]/40 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                  className="w-full min-h-[44px] px-4 rounded-2xl bg-success-surface hover:bg-[#28584c] border border-accent/40 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors"
                 >
                   <Server className="w-4 h-4" /> Conexión de Dispositivos (Sync)
                 </button>
@@ -4731,7 +4713,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       setIsNavDrawerOpen(false);
                       onSwitchToMenu();
                     }}
-                    className="w-full min-h-[44px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-[#eed889] text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                    className="w-full min-h-[44px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-accent-bright text-xs font-bold flex items-center justify-center gap-2 transition-colors"
                   >
                     <BookOpen className="w-4 h-4" /> Menú Digital Clientes
                   </button>
@@ -4753,7 +4735,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       setIsNavDrawerOpen(false);
                       handleLockSession();
                     }}
-                    className="min-h-[42px] px-3 rounded-xl bg-[#e05252]/20 hover:bg-[#e05252] text-[#e05252] hover:text-white text-xs font-semibold transition-colors"
+                    className="min-h-[42px] px-3 rounded-xl bg-danger/20 hover:bg-danger text-danger hover:text-white text-xs font-semibold transition-colors"
                   >
                     Bloquear
                   </button>
@@ -4858,7 +4840,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   </h3>
                   <p className="text-xs text-[rgba(240,230,211,0.72)] mt-0.5 tabular-nums">
                     Base: {formatMoney(basePrice)} · Extras ({appliedCount}): +{formatMoney(extraCents)} ·{' '}
-                    <strong className="text-[#e8d090]">
+                    <strong className="text-accent-bright">
                       Total{editingItem ? ' unitario' : ''}: {formatMoney(basePrice + extraCents)}
                     </strong>
                   </p>
@@ -4875,15 +4857,15 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
               {/* Quick removable bar for currently applied modifiers */}
               {appliedCount > 0 && (
-                <div className="p-2.5 rounded-2xl bg-[#173c34]/45 border border-[#c8a84b]/35 space-y-1.5">
+                <div className="p-2.5 rounded-2xl bg-success-surface/45 border border-accent/35 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-bold text-[#e8d090] uppercase tracking-wider">
+                    <span className="font-bold text-accent-bright uppercase tracking-wider">
                       Seleccionados ({appliedCount})
                     </span>
                     <button
                       type="button"
                       onClick={() => setActiveSelection({})}
-                      className="text-[#e05252] hover:underline font-semibold"
+                      className="text-danger hover:underline font-semibold"
                     >
                       Quitar todos
                     </button>
@@ -4894,7 +4876,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       .map((m) => (
                         <span
                           key={`sel-${m.id}`}
-                          className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full bg-[#c8a84b] text-[#0a0a0b] text-[11px] font-bold"
+                          className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full bg-accent text-label-inverse text-[11px] font-bold"
                         >
                           <span>
                             {m.name} {m.priceCents > 0 ? `(+${formatMoney(m.priceCents)})` : ''}
@@ -4917,7 +4899,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <label htmlFor="pos-mod-search" className="block text-xs font-bold text-[#c8a84b] uppercase tracking-wider">
+                  <label htmlFor="pos-mod-search" className="block text-xs font-bold text-accent uppercase tracking-wider">
                     Modificadores aplicables ({visibleModifiers.length})
                   </label>
                   <div className="flex items-center gap-2">
@@ -4925,7 +4907,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       <button
                         type="button"
                         onClick={() => setShowAllCatalogModifiers((prev) => !prev)}
-                        className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-[#e8d090]"
+                        className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-accent-bright"
                       >
                         <span>
                           {showAllCatalogModifiers
@@ -4948,7 +4930,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     value={modifierSearch}
                     onChange={(e) => setModifierSearch(e.target.value)}
                     placeholder="Buscar modificador (ej. queso, salsa, término)..."
-                    className="w-full min-h-[38px] pl-9 pr-8 py-1.5 rounded-xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.48)] focus:outline-none focus:border-[#c8a84b]"
+                    className="w-full min-h-[38px] pl-9 pr-8 py-1.5 rounded-xl bg-surface-bg/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.48)] focus:outline-none focus:border-accent"
                   />
                   <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[rgba(240,230,211,0.62)]" />
                   {modifierSearch && (
@@ -4975,7 +4957,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         <button
                           type="button"
                           onClick={() => setShowAllCatalogModifiers(true)}
-                          className="px-3 py-1 rounded-lg bg-white/[0.08] text-[#e8d090] font-semibold"
+                          className="px-3 py-1 rounded-lg bg-white/[0.08] text-accent-bright font-semibold"
                         >
                           <span>Mostrar otros {hiddenByScopeCount} modificadores del catálogo</span>
                         </button>
@@ -4997,7 +4979,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         return (
                           <div
                             key={mod.id}
-                            className="p-2.5 rounded-2xl bg-[#16191f] border border-[#c8a84b] space-y-2"
+                            className="p-2.5 rounded-2xl bg-[#16191f] border border-accent space-y-2"
                           >
                             <div className="flex gap-2">
                               <input
@@ -5008,7 +4990,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                   setCustomModError('');
                                 }}
                                 aria-label="Editar nombre del modificador"
-                                className="flex-1 min-w-0 min-h-[36px] px-2.5 py-1 rounded-xl bg-[#0a0a0b] border border-white/15 text-xs text-white focus:outline-none focus:border-[#c8a84b]"
+                                className="flex-1 min-w-0 min-h-[36px] px-2.5 py-1 rounded-xl bg-surface-bg border border-white/15 text-xs text-white focus:outline-none focus:border-accent"
                               />
                               <input
                                 type="number"
@@ -5017,7 +4999,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                 value={editingModPrice}
                                 onChange={(e) => setEditingModPrice(e.target.value)}
                                 aria-label="Editar precio del modificador"
-                                className="w-20 min-h-[36px] px-2 py-1 rounded-xl bg-[#0a0a0b] border border-white/15 text-xs text-white font-mono text-right focus:outline-none focus:border-[#c8a84b]"
+                                className="w-20 min-h-[36px] px-2 py-1 rounded-xl bg-surface-bg border border-white/15 text-xs text-white font-mono text-right focus:outline-none focus:border-accent"
                               />
                             </div>
                             <ModifierScopePicker
@@ -5031,7 +5013,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               currentProduct={targetProduct}
                             />
                             {customModError && (
-                              <p className="text-[11px] text-[#e05252] font-semibold">{customModError}</p>
+                              <p className="text-[11px] text-danger font-semibold">{customModError}</p>
                             )}
                             <div className="flex justify-end gap-1.5 text-[11px]">
                               <button
@@ -5056,7 +5038,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                     editingModScope
                                   )
                                 }
-                                className="px-3 py-1 rounded-lg bg-[#25d366] text-[#0a0a0b] font-bold"
+                                className="px-3 py-1 rounded-lg bg-success text-label-inverse font-bold"
                               >
                                 Guardar
                               </button>
@@ -5070,7 +5052,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           key={mod.id}
                           className={`w-full min-h-[42px] px-3 py-1.5 rounded-2xl border text-xs flex items-center justify-between gap-2 transition-colors ${
                             isSelected
-                              ? 'bg-[#c8a84b]/20 border-[#c8a84b] text-white'
+                              ? 'bg-accent/20 border-accent text-white'
                               : 'bg-white/[0.04] border-white/10 text-[rgba(240,230,211,0.85)] hover:bg-white/[0.08]'
                           }`}
                         >
@@ -5085,7 +5067,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               <span
                                 className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
                                   isSelected
-                                    ? 'bg-[#c8a84b] border-[#c8a84b] text-[#0a0a0b] font-bold'
+                                    ? 'bg-accent border-accent text-label-inverse font-bold'
                                     : 'border-white/30'
                                 }`}
                               >
@@ -5093,10 +5075,10 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               </span>
                               <span className="font-semibold truncate">{mod.name}</span>
                               <span
-                                className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase shrink-0 ${
+                                className={`px-1.5 py-0.5 rounded-md text-caption font-bold uppercase shrink-0 ${
                                   mod.source === 'catalog'
-                                    ? 'bg-white/10 text-[#e8d090]'
-                                    : 'bg-[#25d366]/15 text-[#25d366]'
+                                    ? 'bg-white/10 text-accent-bright'
+                                    : 'bg-success/15 text-success'
                                 }`}
                               >
                                 {mod.source === 'catalog' ? 'Catálogo' : 'Sesión'}
@@ -5104,13 +5086,13 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               {isSpecificScope && (
                                 <span
                                   title={scopeLabel}
-                                  className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-[#c8a84b]/15 text-[#e8d090] border border-[#c8a84b]/30 truncate max-w-[110px]"
+                                  className="px-1.5 py-0.5 rounded-md text-caption font-bold bg-accent/15 text-accent-bright border border-accent/30 truncate max-w-[110px]"
                                 >
                                   {scopeLabel}
                                 </span>
                               )}
                             </span>
-                            <span className="font-mono text-[#e8d090] tabular-nums shrink-0">
+                            <span className="font-mono text-accent-bright tabular-nums shrink-0">
                               {mod.priceCents > 0 ? `+ ${formatMoney(mod.priceCents)}` : 'Incluido'}
                             </span>
                           </button>
@@ -5124,14 +5106,14 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                     onClick={() =>
                                       handleDeleteModifierOption(mod, setActiveSelection)
                                     }
-                                    className="px-2 py-1 rounded-lg bg-[#e05252] text-white text-[10px] font-bold"
+                                    className="px-2 py-1 rounded-lg bg-danger text-white text-caption font-bold"
                                   >
                                     Borrar
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteModId(null)}
-                                    className="px-1.5 py-1 rounded-lg bg-white/10 text-white text-[10px]"
+                                    className="px-1.5 py-1 rounded-lg bg-white/10 text-white text-caption"
                                   >
                                     No
                                   </button>
@@ -5150,7 +5132,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                     }}
                                     aria-label={`Editar modificador ${mod.name}`}
                                     title="Editar modificador y productos aplicables"
-                                    className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-[#e8d090] flex items-center justify-center"
+                                    className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-accent-bright flex items-center justify-center"
                                   >
                                     <Edit3 className="w-3.5 h-3.5" />
                                   </button>
@@ -5166,7 +5148,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                                     }}
                                     aria-label={`Eliminar modificador ${mod.name}`}
                                     title="Eliminar modificador"
-                                    className="w-7 h-7 rounded-lg bg-[#e05252]/15 hover:bg-[#e05252]/30 text-[#e05252] flex items-center justify-center"
+                                    className="w-7 h-7 rounded-lg bg-danger/15 hover:bg-danger/30 text-danger flex items-center justify-center"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -5181,7 +5163,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 </div>
 
                 {/* Define custom / catalog modifier inline */}
-                <div className="p-3 rounded-2xl bg-[#0a0a0b]/55 border border-white/10 space-y-2">
+                <div className="p-3 rounded-2xl bg-surface-bg/55 border border-white/10 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-[11px] flex-wrap">
                     <span className="font-bold uppercase tracking-wider text-[rgba(240,230,211,0.7)]">
                       {canPersistCatalogModifiers
@@ -5196,9 +5178,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           setShowCustomScopePicker(false);
                           setCustomModError('');
                         }}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                        className={`px-2 py-0.5 rounded-md text-caption font-bold border ${
                           customModScope.mode === 'all' && !showCustomScopePicker
-                            ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b]'
+                            ? 'bg-accent text-label-inverse border-accent'
                             : 'bg-white/[0.04] text-[rgba(240,230,211,0.75)] border-white/10'
                         }`}
                       >
@@ -5216,13 +5198,13 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                             setShowCustomScopePicker(false);
                             setCustomModError('');
                           }}
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                          className={`px-2 py-0.5 rounded-md text-caption font-bold border ${
                             customModScope.mode === 'specific' &&
                             !showCustomScopePicker &&
                             customModScope.productKeys?.length === 1 &&
                             customModScope.productKeys[0] === targetProduct.key &&
                             (customModScope.categories?.length || 0) === 0
-                              ? 'bg-[#25d366] text-[#0a0a0b] border-[#25d366]'
+                              ? 'bg-success text-label-inverse border-success'
                               : 'bg-white/[0.04] text-[rgba(240,230,211,0.75)] border-white/10'
                           }`}
                         >
@@ -5242,7 +5224,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           setShowCustomScopePicker((prev) => !prev);
                           setCustomModError('');
                         }}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                        className={`px-2 py-0.5 rounded-md text-caption font-bold border ${
                           showCustomScopePicker ||
                           (customModScope.mode === 'specific' &&
                             !(
@@ -5251,7 +5233,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               customModScope.productKeys[0] === targetProduct.key &&
                               (customModScope.categories?.length || 0) === 0
                             ))
-                            ? 'bg-[#c8a84b]/25 text-[#e8d090] border-[#c8a84b]/60'
+                            ? 'bg-accent/25 text-accent-bright border-accent/60'
                             : 'bg-white/[0.04] text-[rgba(240,230,211,0.75)] border-white/10'
                         }`}
                       >
@@ -5269,7 +5251,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       }}
                       placeholder="Ej. Extra aderezo"
                       aria-label="Nombre del extra personalizado"
-                      className="flex-1 min-w-0 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#161618] border border-white/10 text-xs text-white focus:outline-none focus:border-[#c8a84b]"
+                      className="flex-1 min-w-0 min-h-[38px] px-3 py-1.5 rounded-xl bg-surface-elevated border border-white/10 text-xs text-white focus:outline-none focus:border-accent"
                     />
                     <input
                       type="number"
@@ -5279,7 +5261,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       onChange={(e) => setCustomModPrice(e.target.value)}
                       placeholder="$0"
                       aria-label="Costo extra en pesos"
-                      className="w-20 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#161618] border border-white/10 text-xs text-white font-mono text-right focus:outline-none focus:border-[#c8a84b]"
+                      className="w-20 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-surface-elevated border border-white/10 text-xs text-white font-mono text-right focus:outline-none focus:border-accent"
                     />
                     <button
                       type="button"
@@ -5291,7 +5273,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                           customModScope
                         )
                       }
-                      className="min-h-[38px] px-3 rounded-xl bg-[#173c34] hover:bg-[#28584c] text-[#25d366] font-bold text-xs shrink-0"
+                      className="min-h-[38px] px-3 rounded-xl bg-success-surface hover:bg-[#28584c] text-success font-bold text-xs shrink-0"
                     >
                       + Crear
                     </button>
@@ -5309,7 +5291,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     />
                   )}
                   {customModError && !editingModOptionId && (
-                    <p className="text-[11px] text-[#e05252] font-semibold">{customModError}</p>
+                    <p className="text-[11px] text-danger font-semibold">{customModError}</p>
                   )}
                 </div>
               </div>
@@ -5344,7 +5326,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     }
                     closeModifiersModal();
                   }}
-                  className="flex-1 min-h-[44px] rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-xs uppercase tracking-wider"
+                  className="flex-1 min-h-[44px] rounded-2xl bg-accent hover:bg-accent-bright text-label-inverse font-bold text-xs uppercase tracking-wider"
                 >
                   {activeProduct ? 'Añadir con Modificadores' : 'Guardar Modificadores'}
                 </button>

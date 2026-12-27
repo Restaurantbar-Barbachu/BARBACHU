@@ -30,27 +30,27 @@ export const ProfitabilityTipsPanel: React.FC<ProfitabilityTipsPanelProps> = Rea
       <div className="space-y-5">
         {/* Clean KPI Row (Single elevation, zero card sandwiches) */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 tabular-nums">
-          <div className="ios-glass-card p-4">
+          <div className="surface-card p-4">
             <div className="text-xs text-[rgba(240,230,211,0.65)]">Ventas Netas ({rangeDays}d)</div>
             <div className="text-xl sm:text-2xl font-mono font-bold text-white mt-1">
               {formatMoney(profitability.summary.grossRevenueCents)}
             </div>
           </div>
-          <div className="ios-glass-card p-4">
+          <div className="surface-card p-4">
             <div className="text-xs text-[rgba(240,230,211,0.65)]">Costo de Recetas</div>
-            <div className="text-xl sm:text-2xl font-mono font-bold text-[#e5a43b] mt-1">
+            <div className="text-xl sm:text-2xl font-mono font-bold text-warning mt-1">
               {formatMoney(profitability.summary.recipeCostCents)}
             </div>
           </div>
-          <div className="ios-glass-card p-4">
+          <div className="surface-card p-4">
             <div className="text-xs text-[rgba(240,230,211,0.65)]">Margen Bruto</div>
-            <div className="text-xl sm:text-2xl font-mono font-bold text-[#25d366] mt-1">
+            <div className="text-xl sm:text-2xl font-mono font-bold text-success mt-1">
               {profitability.summary.grossMarginPct.toFixed(1)}%
             </div>
           </div>
-          <div className="ios-glass-card p-4">
+          <div className="surface-card p-4">
             <div className="text-xs text-[rgba(240,230,211,0.65)]">Propinas Totales</div>
-            <div className="text-xl sm:text-2xl font-mono font-bold text-[#e8d090] mt-1">
+            <div className="text-xl sm:text-2xl font-mono font-bold text-accent-bright mt-1">
               {formatMoney(profitability.summary.tipsCents)}
             </div>
           </div>
@@ -58,7 +58,7 @@ export const ProfitabilityTipsPanel: React.FC<ProfitabilityTipsPanelProps> = Rea
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Tips by Waiter */}
-          <div className="lg:col-span-5 ios-glass-card p-5 space-y-3">
+          <div className="lg:col-span-5 surface-card p-5 space-y-3">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
               <h4 className="font-serif text-base font-bold text-white">Propinas por Mesero</h4>
               <span className="text-xs text-[rgba(240,230,211,0.6)] tabular-nums">
@@ -80,7 +80,7 @@ export const ProfitabilityTipsPanel: React.FC<ProfitabilityTipsPanelProps> = Rea
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="font-mono font-bold text-[#e8d090] text-sm">
+                      <div className="font-mono font-bold text-accent-bright text-sm">
                         {formatMoney(row.tipsTotalCents)}
                       </div>
                       <div className="text-[11px] text-[rgba(240,230,211,0.58)]">
@@ -94,7 +94,7 @@ export const ProfitabilityTipsPanel: React.FC<ProfitabilityTipsPanelProps> = Rea
           </div>
 
           {/* Product Profitability */}
-          <div className="lg:col-span-7 ios-glass-card p-5 space-y-3">
+          <div className="lg:col-span-7 surface-card p-5 space-y-3">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
               <h4 className="font-serif text-base font-bold text-white">Rentabilidad por Platillo</h4>
               <span className="text-xs text-[rgba(240,230,211,0.6)] tabular-nums">
@@ -127,12 +127,12 @@ export const ProfitabilityTipsPanel: React.FC<ProfitabilityTipsPanelProps> = Rea
                         <td className="py-2.5 text-right font-mono text-white">
                           {formatMoney(row.revenueCents)}
                         </td>
-                        <td className="py-2.5 text-right font-mono text-[#e5a43b]">
+                        <td className="py-2.5 text-right font-mono text-warning">
                           {formatMoney(row.recipeCostCents)}
                         </td>
                         <td
                           className={`py-2.5 text-right font-mono font-bold ${
-                            row.marginPct >= 60 ? 'text-[#25d366]' : 'text-[#e8d090]'
+                            row.marginPct >= 60 ? 'text-success' : 'text-accent-bright'
                           }`}
                         >
                           {row.marginPct.toFixed(1)}%

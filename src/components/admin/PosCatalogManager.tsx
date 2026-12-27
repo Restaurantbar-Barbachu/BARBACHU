@@ -510,12 +510,12 @@ export const MenuSectionsManager: React.FC<MenuSectionsManagerProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5 bg-[#161618]/80 backdrop-blur-xl rounded-[22px] border border-white/10">
+      <div className="surface-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5">
         <div>
-          <h3 className="font-serif font-bold text-lg text-white text-balance">
+          <h3 className="font-serif font-bold text-title text-label-primary text-balance">
             Secciones del Menú Digital
           </h3>
-          <p className="text-xs text-[rgba(240,230,211,0.72)]">
+          <p className="text-footnote text-label-secondary">
             Crea, edita, oculta o reordena las secciones que ven tus clientes en la carta pública.
           </p>
         </div>
@@ -525,7 +525,7 @@ export const MenuSectionsManager: React.FC<MenuSectionsManagerProps> = ({
               type="button"
               disabled={saving}
               onClick={() => void handleSeedDefaultSections()}
-              className="min-h-[42px] px-4 py-2 rounded-2xl bg-[#c8a84b]/20 hover:bg-[#c8a84b]/30 border border-[#c8a84b]/50 text-[#e8d090] font-bold text-xs disabled:opacity-50"
+              className="min-h-[44px] px-4 py-2 rounded-inner bg-accent/20 hover:bg-accent/30 border border-accent/50 text-accent-bright font-bold text-footnote disabled:opacity-50"
             >
               Inicializar en Firestore
             </button>
@@ -543,7 +543,7 @@ export const MenuSectionsManager: React.FC<MenuSectionsManagerProps> = ({
                 active: true,
               });
             }}
-            className="min-h-[42px] px-4 py-2 rounded-2xl bg-[#25d366] hover:bg-[#20b858] text-[#0a0a0b] font-bold text-xs inline-flex items-center gap-1.5"
+            className="min-h-[44px] px-4 py-2 rounded-inner bg-success hover:bg-success/90 text-label-inverse font-bold text-footnote inline-flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
             <span>Nueva Sección</span>
@@ -551,7 +551,7 @@ export const MenuSectionsManager: React.FC<MenuSectionsManagerProps> = ({
         </div>
       </div>
 
-      <div className="p-4 rounded-[22px] bg-[#161618]/80 border border-white/10 space-y-2">
+      <div className="surface-card p-4 space-y-2">
         {displaySections.map((sec, idx) => (
           <div
             key={sec.id}
@@ -569,17 +569,17 @@ export const MenuSectionsManager: React.FC<MenuSectionsManagerProps> = ({
                   </span>
                 )}
                 <span
-                  className={`text-[11px] font-bold uppercase ${
-                    sec.active ? 'text-[#25d366]' : 'text-[#e05252]'
+                  className={`text-caption font-bold ${
+                    sec.active ? 'text-success' : 'text-danger'
                   }`}
                 >
                   · {sec.active ? 'Visible' : 'Oculta'}
                 </span>
               </div>
               {sec.note && (
-                <p className="text-[11px] text-[rgba(240,230,211,0.68)] mt-0.5">{sec.note}</p>
+                <p className="text-caption text-label-secondary mt-0.5">{sec.note}</p>
               )}
-              <p className="text-[10px] font-mono text-[rgba(240,230,211,0.5)] mt-0.5">
+              <p className="text-caption font-mono text-label-tertiary mt-0.5">
                 ID: {sec.id}
               </p>
             </div>

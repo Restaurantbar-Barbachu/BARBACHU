@@ -308,10 +308,10 @@ export const DishStockAdjustmentPanel: React.FC<DishStockAdjustmentPanelProps> =
   return (
     <div className="space-y-4">
       {/* Header + Quick KPIs */}
-      <div className="p-5 bg-[#161618]/80 backdrop-blur-xl rounded-[22px] border border-white/10 space-y-4">
+      <div className="surface-card p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="font-serif font-bold text-lg text-white text-balance">
+            <h3 className="font-serif font-bold text-title text-label-primary text-balance">
               Ajuste Rápido de Existencias por Platillo
             </h3>
             <p className="text-xs text-[rgba(240,230,211,0.72)] mt-0.5">
@@ -352,7 +352,7 @@ export const DishStockAdjustmentPanel: React.FC<DishStockAdjustmentPanelProps> =
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar platillo, clave, categoría o insumo..."
-              className="w-full min-h-[44px] pl-10 pr-4 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-xs text-white placeholder:text-[rgba(240,230,211,0.45)] focus:outline-none focus:border-[#c8a84b]"
+              className="w-full min-h-[44px] pl-10 pr-4 rounded-inner bg-surface-bg border border-separator text-footnote text-label-primary placeholder:text-label-tertiary focus:outline-none focus:border-accent"
             />
           </div>
 
@@ -369,10 +369,10 @@ export const DishStockAdjustmentPanel: React.FC<DishStockAdjustmentPanelProps> =
                 key={f.id}
                 type="button"
                 onClick={() => setFilterMode(f.id)}
-                className={`min-h-[44px] px-3.5 rounded-2xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[44px] px-3.5 rounded-pill text-footnote font-semibold transition-colors whitespace-nowrap ${
                   filterMode === f.id
-                    ? 'bg-[#c8a84b] text-[#0a0a0b]'
-                    : 'bg-white/[0.05] text-[rgba(240,230,211,0.75)] hover:text-white border border-white/10'
+                    ? 'bg-accent text-label-inverse'
+                    : 'bg-white/[0.05] text-label-secondary hover:text-label-primary border border-separator'
                 }`}
               >
                 {f.label}
@@ -401,7 +401,7 @@ export const DishStockAdjustmentPanel: React.FC<DishStockAdjustmentPanelProps> =
       </div>
 
       {/* Dish List */}
-      <div className="bg-[#161618]/80 backdrop-blur-xl rounded-[22px] border border-white/10 divide-y divide-white/[0.08] overflow-hidden">
+      <div className="surface-card divide-y divide-separator overflow-hidden">
         {filteredRows.length === 0 ? (
           <div className="py-12 px-4 text-center space-y-2">
             <Package className="w-7 h-7 text-[rgba(240,230,211,0.35)] mx-auto" aria-hidden="true" />

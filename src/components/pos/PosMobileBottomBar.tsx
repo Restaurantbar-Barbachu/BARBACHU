@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ChefHat, DollarSign, LayoutDashboard, Receipt, UtensilsCrossed } from 'lucide-react';
+import { GlassSurface } from '../ui';
 import type { PosViewRoute } from './EmployeePinAuthPanel';
 
 interface PosMobileBottomBarProps {
@@ -35,6 +36,60 @@ export const PosMobileBottomBar: React.FC<PosMobileBottomBarProps> = React.memo(
     readyKitchenCount = 0,
     queuedOpsCount = 0,
   }) => {
+    const [minimized, setMinimized] = useState(false);
+
+    // Expand immediately when switching views
+    useEffect(() => {
+      setMinimized(false);
+    }, [view]);
+
+    // SwiftUI-style .tabBarMinimizeBehavior(.onScrollDown)
+    useEffect(() => {
+      if (typeof window === 'undefined') return;
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (reducedMotion) return;
+
+      let lastScrollY = 0;
+      let rafId = 0;
+
+      const handleScroll = (target: EventTarget | null) => {
+        if (rafId) return;
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0;
+          const el =
+            target && target !== document && target !== window && 'scrollTop' in target
+              ? (target as HTMLElement)
+              : null;
+          const currentY = el ? el.scrollTop : window.scrollY || document.documentElement.scrollTop || 0;
+          const delta = currentY - lastScrollY;
+          if (currentY <= 36) {
+            setMinimized(false);
+          } else if (delta > 14) {
+            setMinimized(true);
+          } else if (delta < -10) {
+            setMinimized(false);
+          }
+          lastScrollY = currentY;
+        });
+      };
+
+      const onWindowScroll = () => handleScroll(window);
+      const onCaptureScroll = (e: Event) => {
+        const node = e.target as HTMLElement | null;
+        if (node && node.classList?.contains('pos-content')) {
+          handleScroll(node);
+        }
+      };
+
+      window.addEventListener('scroll', onWindowScroll, { passive: true });
+      document.addEventListener('scroll', onCaptureScroll, { passive: true, capture: true });
+      return () => {
+        window.removeEventListener('scroll', onWindowScroll);
+        document.removeEventListener('scroll', onCaptureScroll, { capture: true });
+        if (rafId) window.cancelAnimationFrame(rafId);
+      };
+    }, []);
+
     const items: NavTabItem[] = [
       { id: 'dashboard', label: 'Resumen', Icon: LayoutDashboard },
     ];
@@ -75,10 +130,11 @@ export const PosMobileBottomBar: React.FC<PosMobileBottomBarProps> = React.memo(
 
     return (
       <nav
-        className="pos-mobile-bar"
+        className={`pos-mobile-bar ${minimized ? 'is-minimized' : ''}`}
         aria-label="Navegación principal móvil"
       >
-        <div
+        <GlassSurface
+          variant="nav"
           className="pos-mobile-bar-inner"
           style={{ gridTemplateColumns: `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))` }}
         >
@@ -86,10 +142,10 @@ export const PosMobileBottomBar: React.FC<PosMobileBottomBarProps> = React.memo(
             const active = view === id;
             const toneClass =
               countTone === 'green'
-                ? 'bg-[#25d366] text-[#0a0a0b]'
+                ? 'bg-success text-label-inverse'
                 : countTone === 'amber'
-                ? 'bg-[#e5a43b] text-[#0a0a0b]'
-                : 'bg-[#c8a84b] text-[#0a0a0b]';
+                ? 'bg-warning text-label-inverse'
+                : 'bg-accent text-label-inverse';
 
             return (
               <motion.button
@@ -98,14 +154,18 @@ export const PosMobileBottomBar: React.FC<PosMobileBottomBarProps> = React.memo(
                 whileTap={{ scale: 0.92 }}
                 transition={{ duration: 0.12, ease: [0.23, 1, 0.32, 1] }}
                 className={`pos-mobile-btn relative ${active ? 'active' : ''}`}
-                onClick={() => onSelectView(id)}
+                aria-label={label}
+                onClick={() => {
+                  setMinimized(false);
+                  onSelectView(id);
+                }}
                 aria-current={active ? 'page' : undefined}
               >
                 {active && (
                   <motion.span
                     layoutId="pos-mobile-active-indicator"
                     transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                    className="absolute inset-0 rounded-[20px] bg-[#c8a84b]/16 border border-[#c8a84b]/30 shadow-[inset_0_1px_0_rgba(232,208,144,0.18)] pointer-events-none"
+                    className="absolute inset-0 rounded-[calc(var(--radius-sheet)-5px)] bg-accent/15 border border-accent/30 shadow-[inset_0_1px_0_rgba(232,208,144,0.18)] pointer-events-none"
                     aria-hidden="true"
                   />
                 )}
@@ -116,19 +176,19 @@ export const PosMobileBottomBar: React.FC<PosMobileBottomBarProps> = React.memo(
                   />
                   {typeof count === 'number' && count > 0 && (
                     <span
-                      className={`absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full text-[9.5px] font-bold leading-none flex items-center justify-center tabular-nums shadow-sm ${toneClass}`}
+                      className={`absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-pill text-caption font-bold leading-none flex items-center justify-center tabular-nums shadow-sm ${toneClass}`}
                     >
                       {count > 99 ? '99+' : count}
                     </span>
                   )}
                 </span>
-                <span className="relative text-[10.5px] leading-tight tracking-[-0.01em] truncate max-w-full">
+                <span className="pos-mobile-btn-label relative text-caption leading-tight tracking-[-0.01em] truncate max-w-full">
                   {label}
                 </span>
               </motion.button>
             );
           })}
-        </div>
+        </GlassSurface>
       </nav>
     );
   }

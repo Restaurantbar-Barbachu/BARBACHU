@@ -517,12 +517,12 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
     return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Payment Processing Form */}
-        <div className="lg:col-span-6 p-6 ios-glass-card space-y-4">
+        <div className="lg:col-span-6 p-6 surface-card space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-white/10">
             <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
               Módulo de Cobro en Caja
             </h3>
-            <span className={`text-xs font-bold ${state.shift.isOpen ? 'text-[#25d366]' : 'text-[#e5a43b]'}`}>
+            <span className={`text-xs font-bold ${state.shift.isOpen ? 'text-success' : 'text-warning'}`}>
               {state.shift.isOpen ? 'Turno Abierto' : 'Turno Cerrado'}
             </span>
           </div>
@@ -539,7 +539,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                   setPayOrderId(e.target.value);
                   setConfirmUnservedPay(false);
                 }}
-                className="w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-[#1e222b] border border-[#2b303c] text-sm text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8d090]/60 focus:border-[#d4af37]"
+                className="w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-[#1e222b] border border-[#2b303c] text-sm text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8d090]/60 focus:border-accent"
               >
                 <option value="">-- Elige una cuenta por cobrar --</option>
                 {openOrders.map((o) => (
@@ -564,17 +564,17 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                       <button
                         type="button"
                         onClick={() => onEditOrder(selectedPayOrder)}
-                        className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#16191f] border border-white/15 text-white text-xs font-semibold hover:border-[#d4af37] inline-flex items-center gap-1 transition-colors"
+                        className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#16191f] border border-white/15 text-white text-xs font-semibold hover:border-accent inline-flex items-center gap-1 transition-colors"
                         title="Regresar esta cuenta al Comandero para editar"
                       >
-                        <Edit3 className="w-3.5 h-3.5 text-[#eed889]" /> Editar
+                        <Edit3 className="w-3.5 h-3.5 text-accent-bright" /> Editar
                       </button>
                     )}
                     {onOpenOrderOps && !selectedPayOrder.paid && selectedPayOrder.status !== 'closed' && (
                       <button
                         type="button"
                         onClick={() => onOpenOrderOps(selectedPayOrder, 'split')}
-                        className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#16191f] border border-white/15 text-[#eed889] text-xs font-semibold hover:border-[#d4af37] inline-flex items-center gap-1 transition-colors"
+                        className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#16191f] border border-white/15 text-accent-bright text-xs font-semibold hover:border-accent inline-flex items-center gap-1 transition-colors"
                         title="Dividir, cambiar mesa o unir cuentas"
                       >
                         <ArrowRightLeft className="w-3.5 h-3.5" /> Dividir
@@ -583,11 +583,11 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                     <button
                       type="button"
                       onClick={() => onOpenPreCheck(selectedPayOrder)}
-                      className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#16191f] border border-white/15 text-[#eed889] text-xs font-semibold hover:border-[#d4af37] inline-flex items-center gap-1 transition-colors"
+                      className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#16191f] border border-white/15 text-accent-bright text-xs font-semibold hover:border-accent inline-flex items-center gap-1 transition-colors"
                     >
                       <FileText className="w-3.5 h-3.5" /> Pre-cuenta
                     </button>
-                    <span className="font-mono text-[#eed889] tabular-nums">
+                    <span className="font-mono text-accent-bright tabular-nums">
                       {formatMoney(selectedPayOrder.totalCents)}
                     </span>
                   </div>
@@ -601,12 +601,12 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                         <div className="min-w-0">
                           <span>
                             {i.qty} × {i.name}{' '}
-                            <span className="text-xs uppercase text-[#d4af37]">
+                            <span className="text-xs uppercase text-accent">
                               [{i.itemStatus || 'pending'}]
                             </span>
                           </span>
                           {mods.length > 0 && (
-                            <div className="text-[11px] text-[#eed889]/85 truncate">
+                            <div className="text-[11px] text-accent-bright/85 truncate">
                               Extras:{' '}
                               {mods
                                 .map(
@@ -623,7 +623,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                   })}
                 </div>
                 {selectedPayOrder.discountCents > 0 && (
-                  <div className="flex justify-between text-[#25d366] font-bold pt-1 tabular-nums">
+                  <div className="flex justify-between text-success font-bold pt-1 tabular-nums">
                     <span>Descuento aplicado</span>
                     <span>- {formatMoney(selectedPayOrder.discountCents)}</span>
                   </div>
@@ -632,9 +632,9 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
             )}
 
             {confirmUnservedPay && payOrderId && (
-              <div className="p-3.5 rounded-xl bg-[#e5a43b]/15 border border-[#e5a43b]/50 text-xs space-y-2">
-                <div className="font-bold text-[#eed889] flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#e5a43b]" />
+              <div className="p-3.5 rounded-xl bg-warning/15 border border-warning/50 text-xs space-y-2">
+                <div className="font-bold text-accent-bright flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-warning" />
                   <span>Hay productos en esta orden aún no marcados como servidos en KDS.</span>
                 </div>
                 <div className="flex gap-2">
@@ -644,7 +644,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                       const ord = state.orders.find((o) => o.id === payOrderId && !o.paid);
                       if (ord) executePaymentConfirmed(ord, true);
                     }}
-                    className="flex-1 min-h-[40px] py-2 px-3 rounded-lg bg-[#25d366] hover:bg-[#20b858] text-black font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                    className="flex-1 min-h-[40px] py-2 px-3 rounded-lg bg-success hover:bg-[#20b858] text-black font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Check className="w-4 h-4" /> Marcar Servido y Cobrar
                   </button>
@@ -670,7 +670,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                     onClick={() => setPaymentMethod(m)}
                     className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-bold uppercase transition-[background-color,color,border-color] duration-150 border ${
                       paymentMethod === m
-                        ? 'bg-[#d4af37] text-black border-[#d4af37]'
+                        ? 'bg-[#d4af37] text-black border-accent'
                         : 'bg-[#1e222b] text-[#9da5b4] border-[#2b303c] hover:text-white'
                     }`}
                   >
@@ -682,12 +682,12 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
 
             {/* Waiter Tip Selector (0% / 10% / 15% / 20% / Monto Fijo) */}
             {selectedPayOrder && (
-              <div className="p-3.5 rounded-2xl bg-[#161618]/80 border border-white/10 space-y-2.5 text-xs">
+              <div className="p-3.5 rounded-2xl bg-surface-elevated/80 border border-white/10 space-y-2.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-[rgba(240,230,211,0.8)]">
                     Propina · {selectedPayOrder.waiter}
                   </span>
-                  <span className="font-mono font-bold text-[#e8d090] tabular-nums">
+                  <span className="font-mono font-bold text-accent-bright tabular-nums">
                     {formatMoney(activeTipCents)}
                   </span>
                 </div>
@@ -699,8 +699,8 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                       onClick={() => setTipPct(pct)}
                       className={`min-h-[40px] rounded-xl font-bold text-xs tabular-nums transition-colors border ${
                         tipPct === pct
-                          ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b]'
-                          : 'bg-[#0a0a0b]/60 text-[rgba(240,230,211,0.75)] border-white/10 hover:text-white'
+                          ? 'bg-accent text-label-inverse border-accent'
+                          : 'bg-surface-bg/60 text-[rgba(240,230,211,0.75)] border-white/10 hover:text-white'
                       }`}
                     >
                       {pct === 0 ? 'Sin' : `${pct}%`}
@@ -711,8 +711,8 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                     onClick={() => setTipPct('fixed')}
                     className={`min-h-[40px] rounded-xl font-bold text-xs transition-colors border ${
                       tipPct === 'fixed'
-                        ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b]'
-                        : 'bg-[#0a0a0b]/60 text-[rgba(240,230,211,0.75)] border-white/10 hover:text-white'
+                        ? 'bg-accent text-label-inverse border-accent'
+                        : 'bg-surface-bg/60 text-[rgba(240,230,211,0.75)] border-white/10 hover:text-white'
                     }`}
                   >
                     Fijo
@@ -727,7 +727,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                     placeholder="Monto de propina ($ MXN)"
                     value={fixedTipInput}
                     onChange={(e) => setFixedTipInput(e.target.value)}
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#0a0a0b]/70 border border-white/12 text-white font-mono tabular-nums"
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-surface-bg/70 border border-white/12 text-white font-mono tabular-nums"
                   />
                 )}
                 {activeTipCents > 0 && (
@@ -775,7 +775,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                   return (
                     <div className="pt-2 border-t border-[#2b303c] flex justify-between font-mono font-bold text-sm tabular-nums">
                       <span className="text-[#9da5b4]">Cambio a Devolver:</span>
-                      <span className={change >= 0 ? 'text-[#25d366]' : 'text-[#e05252]'}>
+                      <span className={change >= 0 ? 'text-success' : 'text-danger'}>
                         {change >= 0 ? formatMoney(change) : `Faltan ${formatMoney(-change)}`}
                       </span>
                     </div>
@@ -807,7 +807,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                   );
                   const cardCents = selectedPayOrder.totalCents - cashCents;
                   return (
-                    <div className="flex justify-between font-mono font-bold pt-1 text-[#eed889] tabular-nums">
+                    <div className="flex justify-between font-mono font-bold pt-1 text-accent-bright tabular-nums">
                       <span>Efectivo: {formatMoney(cashCents)}</span>
                       <span>Tarjeta: {formatMoney(cardCents)}</span>
                     </div>
@@ -819,7 +819,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
             <button
               type="submit"
               disabled={!payOrderId}
-              className="w-full min-h-[48px] py-3.5 rounded-xl bg-[#25d366] hover:bg-[#20b858] active:scale-[0.99] text-black font-bold text-sm transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] shadow-lg disabled:opacity-40"
+              className="w-full min-h-[48px] py-3.5 rounded-xl bg-success hover:bg-[#20b858] active:scale-[0.99] text-black font-bold text-sm transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] shadow-lg disabled:opacity-40"
             >
               Confirmar Cobro e Imprimir Ticket
             </button>
@@ -832,12 +832,12 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
               onClick={onExportSalesCsv}
               className="flex-1 min-h-[40px] py-2 px-3 rounded-xl bg-[#1e222b] hover:bg-[#2b303c] border border-[#2b303c] text-white font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
-              <Download className="w-3.5 h-3.5 text-[#eed889]" /> Exportar Ventas (CSV)
+              <Download className="w-3.5 h-3.5 text-accent-bright" /> Exportar Ventas (CSV)
             </button>
             <button
               type="button"
               onClick={onReopenLastSale}
-              className="min-h-[40px] py-2 px-3 rounded-xl bg-[#1e222b] hover:bg-[#2b303c] border border-[#2b303c] text-[#eed889] font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+              className="min-h-[40px] py-2 px-3 rounded-xl bg-[#1e222b] hover:bg-[#2b303c] border border-[#2b303c] text-accent-bright font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" /> Reabrir Última Venta
             </button>
@@ -846,7 +846,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
 
         {/* Cash Shift Summary & Cut (Corte de Turno) */}
         <div className="lg:col-span-6 space-y-6">
-          <div className="p-6 ios-glass-card space-y-4">
+          <div className="p-6 surface-card space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
                 Arqueo y Corte de Caja
@@ -869,31 +869,31 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
               </div>
               <div className="p-3 bg-[#1e222b] rounded-xl border border-[#2b303c]">
                 <div className="text-[#8b92a0]">Ventas Efectivo</div>
-                <div className="text-base font-mono font-bold text-[#25d366] mt-1">
+                <div className="text-base font-mono font-bold text-success mt-1">
                   {formatMoney(state.shift.cashSalesCents)}
                 </div>
               </div>
               <div className="p-3 bg-[#1e222b] rounded-xl border border-[#2b303c]">
                 <div className="text-[#8b92a0]">Ventas Tarjeta</div>
-                <div className="text-base font-mono font-bold text-[#eed889] mt-1">
+                <div className="text-base font-mono font-bold text-accent-bright mt-1">
                   {formatMoney(state.shift.cardSalesCents)}
                 </div>
               </div>
               <div className="p-3 bg-[#1e222b] rounded-xl border border-[#2b303c]">
                 <div className="text-[#8b92a0]">Depósitos (+)</div>
-                <div className="text-base font-mono font-bold text-[#25d366] mt-1">
+                <div className="text-base font-mono font-bold text-success mt-1">
                   +{formatMoney(state.shift.depositosCents || 0)}
                 </div>
               </div>
               <div className="p-3 bg-[#1e222b] rounded-xl border border-[#2b303c]">
                 <div className="text-[#8b92a0]">Retiros (-)</div>
-                <div className="text-base font-mono font-bold text-[#e05252] mt-1">
+                <div className="text-base font-mono font-bold text-danger mt-1">
                   -{formatMoney(state.shift.retirosCents || 0)}
                 </div>
               </div>
-              <div className="p-3 bg-[#1e222b] rounded-xl border border-[#d4af37]/40">
-                <div className="text-[#eed889] font-semibold">Esperado en Cajón</div>
-                <div className="text-base font-mono font-bold text-[#eed889] mt-1">
+              <div className="p-3 bg-[#1e222b] rounded-xl border border-accent/40">
+                <div className="text-accent-bright font-semibold">Esperado en Cajón</div>
+                <div className="text-base font-mono font-bold text-accent-bright mt-1">
                   {formatMoney(state.shift.expectedCashCents)}
                 </div>
               </div>
@@ -901,10 +901,10 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
 
             {/* Shift Tips Breakdown & Per-Waiter Summary */}
             {(shiftTipsSummary.totalCents > 0 || shiftTipsByWaiter.length > 0) && (
-              <div className="p-3.5 rounded-2xl bg-[#0a0a0b]/55 border border-white/10 space-y-2.5 text-xs tabular-nums">
+              <div className="p-3.5 rounded-2xl bg-surface-bg/55 border border-white/10 space-y-2.5 text-xs tabular-nums">
                 <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/[0.08]">
                   <span className="font-semibold text-white">Propinas del Turno</span>
-                  <span className="font-mono font-bold text-[#e8d090]">
+                  <span className="font-mono font-bold text-accent-bright">
                     {formatMoney(shiftTipsSummary.totalCents)}
                   </span>
                 </div>
@@ -935,7 +935,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                       .map((w) => (
                         <div key={w.waiter} className="flex justify-between text-[11px]">
                           <span className="text-[rgba(240,230,211,0.78)] truncate">{w.waiter}</span>
-                          <span className="font-mono text-[#e8d090] font-semibold">
+                          <span className="font-mono text-accent-bright font-semibold">
                             {formatMoney(w.tipsTotalCents)}
                           </span>
                         </div>
@@ -955,7 +955,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                     setDrawerAmount('');
                     setDrawerReason('');
                   }}
-                  className="min-h-[44px] py-2 px-3 rounded-xl bg-[#122822] hover:bg-[#173c34] border border-[#25d366]/40 text-[#25d366] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                  className="min-h-[44px] py-2 px-3 rounded-xl bg-[#122822] hover:bg-success-surface border border-success/40 text-success text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <ArrowDownCircle className="w-4 h-4" /> Ingreso de Efectivo
                 </button>
@@ -966,7 +966,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                     setDrawerAmount('');
                     setDrawerReason('');
                   }}
-                  className="min-h-[44px] py-2 px-3 rounded-xl bg-[#e05252]/10 hover:bg-[#e05252]/20 border border-[#e05252]/40 text-[#e05252] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                  className="min-h-[44px] py-2 px-3 rounded-xl bg-danger/10 hover:bg-danger/20 border border-danger/40 text-danger text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <ArrowUpCircle className="w-4 h-4" /> Retiro de Efectivo
                 </button>
@@ -1002,7 +1002,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                 </>
               ) : (
                 <>
-                  <label htmlFor="cashier-opening-cash" className="block text-[#eed889] font-semibold">
+                  <label htmlFor="cashier-opening-cash" className="block text-accent-bright font-semibold">
                     Fondo Inicial de Caja ($ MXN) para Nuevo Turno
                   </label>
                   <div className="flex gap-2">
@@ -1019,7 +1019,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                     <button
                       type="button"
                       onClick={handleOpenNewShift}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[#25d366] text-black font-bold hover:bg-[#20b858] transition-colors"
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-success text-black font-bold hover:bg-[#20b858] transition-colors"
                     >
                       Abrir Nuevo Turno
                     </button>
@@ -1038,7 +1038,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
           </div>
 
           {/* Sales history of current shift (paginated) */}
-          <div className="p-6 ios-glass-card">
+          <div className="p-6 surface-card">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div>
                 <h3 className="font-serif font-bold text-base text-white tracking-[-0.02em]">
@@ -1058,7 +1058,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                   <button
                     type="button"
                     onClick={() => setShowAllLoadedSales((prev) => !prev)}
-                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-[#e8d090] transition-colors"
+                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-accent-bright transition-colors"
                   >
                     {showAllLoadedSales
                       ? `Solo turno (${shiftScopedSales.length})`
@@ -1097,7 +1097,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className="font-mono font-bold text-sm text-[#eed889] tabular-nums">
+                      <span className="font-mono font-bold text-sm text-accent-bright tabular-nums">
                         {formatMoney(sale.totalCents)}
                       </span>
                       <button
@@ -1115,7 +1115,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                     type="button"
                     disabled={loadingMoreSales}
                     onClick={onLoadMoreSales}
-                    className="w-full min-h-[40px] py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-[#e8d090] disabled:opacity-50 transition-colors"
+                    className="w-full min-h-[40px] py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-accent-bright disabled:opacity-50 transition-colors"
                   >
                     {loadingMoreSales ? 'Cargando cobros...' : 'Cargar cobros anteriores'}
                   </button>
@@ -1179,7 +1179,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                       placeholder="0.00"
                       value={drawerAmount}
                       onChange={(e) => setDrawerAmount(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8d090]/60 focus:border-[#c8a84b]"
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-surface-bg/75 border border-white/10 text-white font-mono text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8d090]/60 focus:border-accent"
                     />
                   </div>
                   <div>
@@ -1196,7 +1196,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                       }
                       value={drawerReason}
                       onChange={(e) => setDrawerReason(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8d090]/60 focus:border-[#c8a84b]"
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-surface-bg/75 border border-white/10 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8d090]/60 focus:border-accent"
                     />
                   </div>
                   <div className="flex justify-end gap-2 pt-2">
@@ -1211,8 +1211,8 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                       type="submit"
                       className={`min-h-[44px] px-5 py-2 rounded-2xl font-bold transition-colors ${
                         drawerModalType === 'deposito'
-                          ? 'bg-[#25d366] hover:bg-[#20b858] text-[#0a0a0b]'
-                          : 'bg-[#e05252] hover:bg-[#c94545] text-white'
+                          ? 'bg-success hover:bg-[#20b858] text-label-inverse'
+                          : 'bg-danger hover:bg-[#c94545] text-white'
                       }`}
                     >
                       Registrar {drawerModalType === 'deposito' ? 'Ingreso' : 'Retiro'}

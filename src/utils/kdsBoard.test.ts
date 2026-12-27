@@ -16,6 +16,7 @@ import {
   getKdsTicketElapsedSeconds,
   getKdsTicketLayoutId,
   partitionKdsOrders,
+  sortKdsTicketsByUrgency,
 } from './kdsBoard';
 
 function makeOrder(
@@ -283,5 +284,93 @@ test('aggregateKdsPrepItems totals pending and preparing dishes/drinks per stati
   assert.deepEqual(
     allPrep.map((i) => `${i.name}:${i.qty}`),
     ['Boneles:3', 'Limonada:3']
+  );
+});
+
+test('evaluateKdsTicketSla detects overdue barra items on mixed cocina+barra orders in todas view', () => {
+  const baseMs = Date.parse('2026-12-16T18:00:00.000Z');
+  const tenMinAgo = new Date(baseMs - 10 * 60_000).toISOString();
+  const mixedOrder = makeOrder(
+    'ord-mixed',
+    10,
+    'sent',
+    [
+      { key: 'c1', name: 'Costilla', priceCents: 18500, qty: 1, note: '', station: 'cocina', itemStatus: 'pending' },
+      { key: 'b1', name: 'Michelada', priceCents: 14500, qty: 1, note: '', station: 'barra', itemStatus: 'pending' },
+    ],
+    tenMinAgo,
+    'normal'
+  );
+
+  // At 10 minutes elapsed, barra (8m SLA) is overdue while cocina (18m SLA) is not.
+  const mixedSla = evaluateKdsTicketSla(mixedOrder, 'todas', baseMs);
+  assert.equal(mixedSla.dominantStation, 'barra');
+  assert.equal(mixedSla.isOverdue, true);
+  assert.equal(mixedSla.severity, 'critical');
+  assert.equal(mixedSla.overdueSeconds, 120);
+
+  // Board summary overdueCount must match the ticket card status in todas view.
+  const summary = computeKdsBoardSlaSummary([mixedOrder], 'todas', baseMs);
+  assert.equal(summary.overdueCount, 1);
+  assert.equal(summary.barraOverdueCount, 1);
+  assert.equal(summary.cocinaOverdueCount, 0);
+
+  // Once the barra item is marked ready, only cocina SLA applies (still normal at 10m).
+  const mixedBarraReady: Order = {
+    ...mixedOrder,
+    items: [
+      mixedOrder.items[0]!,
+      { ...mixedOrder.items[1]!, itemStatus: 'ready' },
+    ],
+  };
+  const afterBarraReady = evaluateKdsTicketSla(mixedBarraReady, 'todas', baseMs);
+  assert.equal(afterBarraReady.dominantStation, 'cocina');
+  assert.equal(afterBarraReady.isOverdue, false);
+  assert.equal(afterBarraReady.severity, 'normal');
+});
+
+test('sortKdsTicketsByUrgency floats overdue, then high priority, then oldest tickets to the top', () => {
+  const baseMs = Date.parse('2026-12-16T18:00:00.000Z');
+  const freshNormal = makeOrder(
+    'fresh-normal',
+    1,
+    'sent',
+    [{ key: 'c1', name: 'Elote', priceCents: 6500, qty: 1, note: '', station: 'cocina' }],
+    new Date(baseMs - 2 * 60_000).toISOString(),
+    'normal'
+  );
+  const olderNormal = makeOrder(
+    'older-normal',
+    2,
+    'sent',
+    [{ key: 'c1', name: 'Elote', priceCents: 6500, qty: 1, note: '', station: 'cocina' }],
+    new Date(baseMs - 6 * 60_000).toISOString(),
+    'normal'
+  );
+  const freshAlta = makeOrder(
+    'fresh-alta',
+    3,
+    'sent',
+    [{ key: 'c1', name: 'Elote', priceCents: 6500, qty: 1, note: '', station: 'cocina' }],
+    new Date(baseMs - 3 * 60_000).toISOString(),
+    'alta'
+  );
+  const overdueBar = makeOrder(
+    'overdue-bar',
+    4,
+    'sent',
+    [{ key: 'b1', name: 'Limonada', priceCents: 8500, qty: 1, note: '', station: 'barra' }],
+    new Date(baseMs - 10 * 60_000).toISOString(),
+    'normal'
+  );
+
+  const sorted = sortKdsTicketsByUrgency(
+    [freshNormal, olderNormal, freshAlta, overdueBar],
+    'todas',
+    baseMs
+  );
+  assert.deepEqual(
+    sorted.map((o) => o.id),
+    ['overdue-bar', 'fresh-alta', 'older-normal', 'fresh-normal']
   );
 });

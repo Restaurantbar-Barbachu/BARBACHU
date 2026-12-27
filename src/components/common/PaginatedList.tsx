@@ -64,8 +64,8 @@ export function PaginatedList<T>({
 
   if (loading && items.length === 0) {
     return (
-      <div className="py-12 px-4 text-center ios-glass-card flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-6 h-6 text-[#c8a84b] animate-spin" />
+      <div className="py-12 px-4 text-center surface-card flex flex-col items-center justify-center gap-3">
+        <Loader2 className="w-6 h-6 text-accent animate-spin" />
         <p className="text-xs text-[rgba(240,230,211,0.72)] font-semibold">{loadingLabel}</p>
       </div>
     );
@@ -86,12 +86,12 @@ export function PaginatedList<T>({
       </div>
 
       {/* Pagination Bar */}
-      <div className="p-3.5 rounded-2xl bg-[#161618]/85 border border-white/10 flex flex-col md:flex-row items-center justify-between gap-3 text-xs tabular-nums">
+      <div className="p-3.5 rounded-2xl bg-surface-elevated/85 border border-white/10 flex flex-col md:flex-row items-center justify-between gap-3 text-xs tabular-nums">
         <div className="flex flex-wrap items-center gap-3 text-[rgba(240,230,211,0.72)]">
           <span>
             Mostrando <strong className="text-white">{startIndex}</strong>–
             <strong className="text-white">{endIndex}</strong> de{' '}
-            <strong className="text-[#e8d090]">{totalItems}</strong> {itemLabel}
+            <strong className="text-accent-bright">{totalItems}</strong> {itemLabel}
           </span>
 
           {onPageSizeChange && (
@@ -101,7 +101,7 @@ export function PaginatedList<T>({
                 aria-label="Elementos por página"
                 value={pageSize}
                 onChange={(e) => onPageSizeChange(Number(e.target.value) || 10)}
-                className="min-h-[36px] px-2.5 py-1 rounded-xl bg-[#0a0a0b] border border-white/15 text-xs text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
+                className="min-h-[36px] px-2.5 py-1 rounded-xl bg-surface-bg border border-white/15 text-xs text-white font-semibold focus:outline-none focus:border-accent"
               >
                 {pageSizeOptions.map((opt) => (
                   <option key={opt} value={opt}>
@@ -142,7 +142,7 @@ export function PaginatedList<T>({
                 aria-current={entry === safePage ? 'page' : undefined}
                 className={`min-w-[40px] min-h-[40px] px-2.5 rounded-xl font-bold border transition-colors ${
                   entry === safePage
-                    ? 'bg-[#c8a84b] border-[#c8a84b] text-[#0a0a0b]'
+                    ? 'bg-accent border-accent text-label-inverse'
                     : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/10 text-[rgba(240,230,211,0.8)]'
                 }`}
               >
@@ -167,7 +167,7 @@ export function PaginatedList<T>({
               type="button"
               disabled={loadingMoreRemote}
               onClick={onLoadMoreRemote}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#173c34] hover:bg-[#28584c] disabled:opacity-50 border border-[#c8a84b]/40 text-[#e8d090] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ml-1"
+              className="min-h-[40px] px-3.5 rounded-xl bg-success-surface hover:bg-[#28584c] disabled:opacity-50 border border-accent/40 text-accent-bright font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ml-1"
             >
               {loadingMoreRemote && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>{loadingMoreRemote ? 'Cargando nube...' : 'Cargar más historial'}</span>

@@ -52,9 +52,9 @@ interface SuppliersPurchasesPanelProps {
 
 const STATUS_LABELS: Record<PurchaseOrder['status'], { label: string; color: string }> = {
   borrador: { label: 'Borrador', color: 'text-[rgba(240,230,211,0.72)]' },
-  enviada: { label: 'Enviada', color: 'text-[#e8d090]' },
-  recibida: { label: 'Recibida', color: 'text-[#25d366]' },
-  cancelada: { label: 'Cancelada', color: 'text-[#e05252]' },
+  enviada: { label: 'Enviada', color: 'text-accent-bright' },
+  recibida: { label: 'Recibida', color: 'text-success' },
+  cancelada: { label: 'Cancelada', color: 'text-danger' },
 };
 
 type PoFilter = 'todas' | 'pendientes' | 'recibidas' | 'canceladas';
@@ -394,13 +394,13 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
       <div className="space-y-5">
         {/* Top segmented header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 rounded-2xl bg-[#0a0a0b]/75 border border-white/10">
+          <div className="flex items-center gap-1 p-1 rounded-2xl bg-surface-bg/75 border border-white/10">
             <button
               type="button"
               onClick={() => setSection('orders')}
               className={`min-h-[44px] px-4 rounded-xl text-xs font-bold whitespace-nowrap transition-[background-color,color,transform] duration-150 active:scale-[0.97] ${
                 section === 'orders'
-                  ? 'bg-[#c8a84b] text-[#0a0a0b]'
+                  ? 'bg-accent text-label-inverse'
                   : 'text-[rgba(240,230,211,0.72)] hover:text-white'
               }`}
             >
@@ -411,7 +411,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
               onClick={() => setSection('suppliers')}
               className={`min-h-[44px] px-4 rounded-xl text-xs font-bold whitespace-nowrap transition-[background-color,color,transform] duration-150 active:scale-[0.97] ${
                 section === 'suppliers'
-                  ? 'bg-[#c8a84b] text-[#0a0a0b]'
+                  ? 'bg-accent text-label-inverse'
                   : 'text-[rgba(240,230,211,0.72)] hover:text-white'
               }`}
             >
@@ -423,7 +423,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
               type="button"
               disabled={refreshingSql}
               onClick={() => void hydrateFromSql(true)}
-              className="min-h-[44px] px-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-[#f0e6d3] inline-flex items-center gap-1.5 whitespace-nowrap active:scale-[0.97] transition-[background-color,transform] duration-150 disabled:opacity-50"
+              className="min-h-[44px] px-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-label-primary inline-flex items-center gap-1.5 whitespace-nowrap active:scale-[0.97] transition-[background-color,transform] duration-150 disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshingSql ? 'animate-spin' : ''}`} />
               SQL
@@ -431,7 +431,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
             <button
               type="button"
               onClick={handleExportBackupJson}
-              className="min-h-[44px] px-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-[#e8d090] inline-flex items-center gap-1.5 whitespace-nowrap active:scale-[0.97] transition-[background-color,transform] duration-150"
+              className="min-h-[44px] px-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-accent-bright inline-flex items-center gap-1.5 whitespace-nowrap active:scale-[0.97] transition-[background-color,transform] duration-150"
             >
               <Download className="w-3.5 h-3.5" /> Respaldo JSON
             </button>
@@ -442,11 +442,11 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <form
               onSubmit={(e) => void handleSaveSupplier(e)}
-              className="lg:col-span-5 ios-glass-card p-5 space-y-3"
+              className="lg:col-span-5 surface-card p-5 space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-serif text-base font-bold text-white flex items-center gap-2">
-                  <Truck className="w-4 h-4 text-[#e8d090]" />
+                  <Truck className="w-4 h-4 text-accent-bright" />
                   {editingSupplierId ? 'Editar proveedor' : 'Nuevo proveedor'}
                 </h3>
                 {editingSupplierId && (
@@ -464,7 +464,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                 value={supName}
                 onChange={(e) => setSupName(e.target.value)}
                 placeholder="Razón social o nombre comercial"
-                className="w-full min-h-[44px] px-3.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/12 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-[#c8a84b] focus:outline-none"
+                className="w-full min-h-[44px] px-3.5 rounded-2xl bg-surface-bg/75 border border-white/12 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-accent focus:outline-none"
               />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input
@@ -472,14 +472,14 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                   value={supContact}
                   onChange={(e) => setSupContact(e.target.value)}
                   placeholder="Contacto"
-                  className="w-full min-h-[44px] px-3.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/12 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-[#c8a84b] focus:outline-none"
+                  className="w-full min-h-[44px] px-3.5 rounded-2xl bg-surface-bg/75 border border-white/12 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-accent focus:outline-none"
                 />
                 <input
                   type="tel"
                   value={supPhone}
                   onChange={(e) => setSupPhone(e.target.value)}
                   placeholder="Teléfono / WhatsApp"
-                  className="w-full min-h-[44px] px-3.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/12 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-[#c8a84b] focus:outline-none"
+                  className="w-full min-h-[44px] px-3.5 rounded-2xl bg-surface-bg/75 border border-white/12 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-accent focus:outline-none"
                 />
               </div>
               <input
@@ -487,7 +487,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                 value={supEmail}
                 onChange={(e) => setSupEmail(e.target.value)}
                 placeholder="Correo electrónico (opcional)"
-                className="w-full min-h-[44px] px-3.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/12 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-[#c8a84b] focus:outline-none"
+                className="w-full min-h-[44px] px-3.5 rounded-2xl bg-surface-bg/75 border border-white/12 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-accent focus:outline-none"
               />
               <div className="grid grid-cols-2 gap-2.5">
                 <input
@@ -495,7 +495,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                   value={supCategory}
                   onChange={(e) => setSupCategory(e.target.value)}
                   placeholder="Categoría"
-                  className="w-full min-h-[44px] px-3.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/12 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-[#c8a84b] focus:outline-none"
+                  className="w-full min-h-[44px] px-3.5 rounded-2xl bg-surface-bg/75 border border-white/12 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-accent focus:outline-none"
                 />
                 <input
                   type="number"
@@ -503,7 +503,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                   value={supLeadDays}
                   onChange={(e) => setSupLeadDays(e.target.value)}
                   placeholder="Días entrega"
-                  className="w-full min-h-[44px] px-3.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/12 text-sm text-white font-mono tabular-nums focus:border-[#c8a84b] focus:outline-none"
+                  className="w-full min-h-[44px] px-3.5 rounded-2xl bg-surface-bg/75 border border-white/12 text-sm text-white font-mono tabular-nums focus:border-accent focus:outline-none"
                 />
               </div>
               <input
@@ -511,18 +511,18 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                 value={supNotes}
                 onChange={(e) => setSupNotes(e.target.value)}
                 placeholder="Días de reparto, crédito o notas"
-                className="w-full min-h-[44px] px-3.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/12 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-[#c8a84b] focus:outline-none"
+                className="w-full min-h-[44px] px-3.5 rounded-2xl bg-surface-bg/75 border border-white/12 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-accent focus:outline-none"
               />
               <button
                 type="submit"
-                className="w-full min-h-[48px] rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-[background-color,transform] duration-150"
+                className="w-full min-h-[48px] rounded-2xl bg-accent hover:bg-accent-bright text-label-inverse text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-[background-color,transform] duration-150"
               >
                 <Plus className="w-4 h-4" />
                 {editingSupplierId ? 'Actualizar proveedor' : 'Guardar proveedor'}
               </button>
             </form>
 
-            <div className="lg:col-span-7 ios-glass-card p-5 space-y-3.5">
+            <div className="lg:col-span-7 surface-card p-5 space-y-3.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <h3 className="font-serif text-base font-bold text-white">Catálogo de proveedores</h3>
                 <div className="relative w-full sm:w-56">
@@ -531,7 +531,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                     value={supplierSearch}
                     onChange={(e) => setSupplierSearch(e.target.value)}
                     placeholder="Buscar proveedor..."
-                    className="w-full min-h-[44px] pl-9 pr-3 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-xs text-white placeholder:text-[rgba(240,230,211,0.5)] focus:border-[#c8a84b] focus:outline-none"
+                    className="w-full min-h-[44px] pl-9 pr-3 rounded-2xl bg-surface-bg/70 border border-white/10 text-xs text-white placeholder:text-[rgba(240,230,211,0.5)] focus:border-accent focus:outline-none"
                   />
                   <Search className="w-3.5 h-3.5 absolute left-3 top-3.5 text-[rgba(240,230,211,0.6)]" />
                 </div>
@@ -565,7 +565,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                           type="button"
                           onClick={() => handleStartEditSupplier(sup)}
                           aria-label={`Editar ${sup.name}`}
-                          className="w-11 h-11 rounded-xl hover:bg-white/[0.08] text-[#e8d090] flex items-center justify-center active:scale-95 transition-[background-color,transform] duration-150"
+                          className="w-11 h-11 rounded-xl hover:bg-white/[0.08] text-accent-bright flex items-center justify-center active:scale-95 transition-[background-color,transform] duration-150"
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
@@ -573,7 +573,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                           type="button"
                           onClick={() => void handleDeleteSupplier(sup)}
                           aria-label={`Eliminar ${sup.name}`}
-                          className="w-11 h-11 rounded-xl hover:bg-[#e05252]/15 text-[#e05252] flex items-center justify-center active:scale-95 transition-[background-color,transform] duration-150"
+                          className="w-11 h-11 rounded-xl hover:bg-danger/15 text-danger flex items-center justify-center active:scale-95 transition-[background-color,transform] duration-150"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -587,13 +587,13 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Builder */}
-            <div className="lg:col-span-5 ios-glass-card p-5 space-y-3.5">
+            <div className="lg:col-span-5 surface-card p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-serif text-base font-bold text-white">Nueva orden</h3>
                 <button
                   type="button"
                   onClick={handleSuggestLowStock}
-                  className="min-h-[40px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-[#c8a84b]/35 text-[11px] font-bold text-[#e8d090] inline-flex items-center gap-1 whitespace-nowrap active:scale-[0.97] transition-[background-color,transform] duration-150"
+                  className="min-h-[40px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-accent/35 text-[11px] font-bold text-accent-bright inline-flex items-center gap-1 whitespace-nowrap active:scale-[0.97] transition-[background-color,transform] duration-150"
                 >
                   <Sparkles className="w-3 h-3" />
                   Sugerir ({lowStockCount})
@@ -604,7 +604,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                 value={poSupplierId}
                 onChange={(e) => setPoSupplierId(e.target.value)}
                 aria-label="Proveedor"
-                className="w-full min-h-[44px] px-3 rounded-2xl bg-[#0a0a0b]/75 border border-white/12 text-sm text-white focus:border-[#c8a84b] focus:outline-none"
+                className="w-full min-h-[44px] px-3 rounded-2xl bg-surface-bg/75 border border-white/12 text-sm text-white focus:border-accent focus:outline-none"
               >
                 <option value="">Proveedor general</option>
                 {suppliers.map((s) => (
@@ -619,7 +619,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                   value={pickClave}
                   onChange={(e) => setPickClave(e.target.value)}
                   aria-label="Insumo"
-                  className="col-span-12 sm:col-span-6 min-h-[44px] px-3 rounded-2xl bg-[#0a0a0b]/75 border border-white/12 text-sm text-white focus:border-[#c8a84b] focus:outline-none"
+                  className="col-span-12 sm:col-span-6 min-h-[44px] px-3 rounded-2xl bg-surface-bg/75 border border-white/12 text-sm text-white focus:border-accent focus:outline-none"
                 >
                   <option value="">Elegir insumo...</option>
                   {inventoryList.map((inv) => (
@@ -635,7 +635,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                   value={pickQty}
                   onChange={(e) => setPickQty(e.target.value)}
                   placeholder="Cant."
-                  className="col-span-5 sm:col-span-3 min-h-[44px] px-3 rounded-2xl bg-[#0a0a0b]/75 border border-white/12 text-sm text-white font-mono tabular-nums focus:border-[#c8a84b] focus:outline-none"
+                  className="col-span-5 sm:col-span-3 min-h-[44px] px-3 rounded-2xl bg-surface-bg/75 border border-white/12 text-sm text-white font-mono tabular-nums focus:border-accent focus:outline-none"
                 />
                 <input
                   type="number"
@@ -644,13 +644,13 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                   value={pickCost}
                   onChange={(e) => setPickCost(e.target.value)}
                   placeholder="$ c/u"
-                  className="col-span-5 sm:col-span-3 min-h-[44px] px-3 rounded-2xl bg-[#0a0a0b]/75 border border-white/12 text-sm text-white font-mono tabular-nums focus:border-[#c8a84b] focus:outline-none"
+                  className="col-span-5 sm:col-span-3 min-h-[44px] px-3 rounded-2xl bg-surface-bg/75 border border-white/12 text-sm text-white font-mono tabular-nums focus:border-accent focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={handleAddDraftItem}
                   aria-label="Agregar partida"
-                  className="col-span-2 sm:col-span-12 min-h-[44px] rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/12 text-xs font-bold text-[#e8d090] flex items-center justify-center gap-1 active:scale-[0.98] transition-[background-color,transform] duration-150"
+                  className="col-span-2 sm:col-span-12 min-h-[44px] rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/12 text-xs font-bold text-accent-bright flex items-center justify-center gap-1 active:scale-[0.98] transition-[background-color,transform] duration-150"
                 >
                   <Plus className="w-4 h-4" />
                   <span className="hidden sm:inline">Agregar partida</span>
@@ -678,7 +678,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                           )
                         }
                         aria-label={`Quitar ${it.descripcion}`}
-                        className="w-10 h-10 rounded-xl hover:bg-[#e05252]/15 text-[#e05252] flex items-center justify-center shrink-0 active:scale-95"
+                        className="w-10 h-10 rounded-xl hover:bg-danger/15 text-danger flex items-center justify-center shrink-0 active:scale-95"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -692,12 +692,12 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                 value={poNotes}
                 onChange={(e) => setPoNotes(e.target.value)}
                 placeholder="Notas opcionales de entrega o factura"
-                className="w-full min-h-[44px] px-3.5 rounded-2xl bg-[#0a0a0b]/75 border border-white/12 text-xs text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-[#c8a84b] focus:outline-none"
+                className="w-full min-h-[44px] px-3.5 rounded-2xl bg-surface-bg/75 border border-white/12 text-xs text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-accent focus:outline-none"
               />
 
               <div className="flex items-center justify-between pt-2 border-t border-white/10 tabular-nums">
                 <span className="text-xs text-[rgba(240,230,211,0.68)]">Total estimado</span>
-                <span className="font-mono text-base font-bold text-[#e8d090]">
+                <span className="font-mono text-base font-bold text-accent-bright">
                   {formatMoney(draftTotalCents)}
                 </span>
               </div>
@@ -706,17 +706,17 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                 type="button"
                 disabled={draftItems.length === 0}
                 onClick={() => void handleCreateOrder()}
-                className="w-full min-h-[48px] rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] text-xs font-bold disabled:opacity-40 active:scale-[0.98] transition-[background-color,transform] duration-150"
+                className="w-full min-h-[48px] rounded-2xl bg-accent hover:bg-accent-bright text-label-inverse text-xs font-bold disabled:opacity-40 active:scale-[0.98] transition-[background-color,transform] duration-150"
               >
                 Crear orden de compra
               </button>
             </div>
 
             {/* Purchase Orders List */}
-            <div className="lg:col-span-7 ios-glass-card p-5 space-y-3.5">
+            <div className="lg:col-span-7 surface-card p-5 space-y-3.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <h3 className="font-serif text-base font-bold text-white">Historial y recepción</h3>
-                <div className="flex items-center gap-1 p-1 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 overflow-x-auto no-scrollbar">
+                <div className="flex items-center gap-1 p-1 rounded-2xl bg-surface-bg/70 border border-white/10 overflow-x-auto no-scrollbar">
                   {(
                     [
                       { id: 'todas', label: 'Todas' },
@@ -762,7 +762,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                     return (
                       <div
                         key={po.id}
-                        className="p-4 rounded-2xl bg-[#0a0a0b]/55 border border-white/10 space-y-2.5"
+                        className="p-4 rounded-2xl bg-surface-bg/55 border border-white/10 space-y-2.5"
                       >
                         <button
                           type="button"
@@ -784,7 +784,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                             </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            <div className="font-mono text-sm font-bold text-[#e8d090] tabular-nums">
+                            <div className="font-mono text-sm font-bold text-accent-bright tabular-nums">
                               {formatMoney(po.totalCents)}
                             </div>
                             {isExpanded ? (
@@ -816,7 +816,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                               </p>
                             )}
                             {po.receivedAt && (
-                              <p className="text-[11px] text-[#25d366]/90 pt-0.5 tabular-nums">
+                              <p className="text-[11px] text-success/90 pt-0.5 tabular-nums">
                                 Recibida el {new Date(po.receivedAt).toLocaleString('es-MX')} por{' '}
                                 {po.receivedBy || 'Staff'}.
                               </p>
@@ -831,7 +831,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                                 href={waUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="min-h-[44px] px-3.5 rounded-xl bg-[#25d366]/14 hover:bg-[#25d366]/24 border border-[#25d366]/35 text-[#25d366] text-xs font-bold inline-flex items-center gap-1.5 active:scale-[0.97] transition-[background-color,transform] duration-150"
+                                className="min-h-[44px] px-3.5 rounded-xl bg-success/14 hover:bg-success/24 border border-success/35 text-success text-xs font-bold inline-flex items-center gap-1.5 active:scale-[0.97] transition-[background-color,transform] duration-150"
                               >
                                 <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
                               </a>
@@ -840,7 +840,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                               <button
                                 type="button"
                                 onClick={() => void handleChangePoStatus(po, 'enviada')}
-                                className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-[#e8d090] active:scale-[0.97] transition-[background-color,transform] duration-150"
+                                className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-accent-bright active:scale-[0.97] transition-[background-color,transform] duration-150"
                               >
                                 Marcar enviada
                               </button>
@@ -849,14 +849,14 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                               type="button"
                               disabled={busy}
                               onClick={() => openReceiveSheet(po)}
-                              className="min-h-[44px] px-3.5 rounded-xl bg-[#25d366]/18 hover:bg-[#25d366] text-[#25d366] hover:text-[#0a0a0b] text-xs font-bold inline-flex items-center gap-1.5 active:scale-[0.97] transition-[background-color,color,transform] duration-150"
+                              className="min-h-[44px] px-3.5 rounded-xl bg-success/18 hover:bg-success text-success hover:text-label-inverse text-xs font-bold inline-flex items-center gap-1.5 active:scale-[0.97] transition-[background-color,color,transform] duration-150"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" /> Recibir orden
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleChangePoStatus(po, 'cancelada')}
-                              className="min-h-[44px] px-3 rounded-xl hover:bg-[#e05252]/15 text-[#e05252] text-xs font-semibold active:scale-[0.97] transition-[background-color,transform] duration-150"
+                              className="min-h-[44px] px-3 rounded-xl hover:bg-danger/15 text-danger text-xs font-semibold active:scale-[0.97] transition-[background-color,transform] duration-150"
                             >
                               Cancelar
                             </button>
@@ -940,7 +940,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                               onChange={(e) =>
                                 updateReceiveLine(line.inventoryClave, 'qty', e.target.value)
                               }
-                              className="w-full min-h-[44px] px-3 rounded-xl bg-[#0a0a0b]/75 border border-white/12 text-sm text-white font-mono tabular-nums focus:border-[#c8a84b] focus:outline-none"
+                              className="w-full min-h-[44px] px-3 rounded-xl bg-surface-bg/75 border border-white/12 text-sm text-white font-mono tabular-nums focus:border-accent focus:outline-none"
                             />
                           </label>
                           <label className="text-[11px] text-[rgba(240,230,211,0.65)] space-y-1">
@@ -953,12 +953,12 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                               onChange={(e) =>
                                 updateReceiveLine(line.inventoryClave, 'costPesos', e.target.value)
                               }
-                              className="w-full min-h-[44px] px-3 rounded-xl bg-[#0a0a0b]/75 border border-white/12 text-sm text-white font-mono tabular-nums focus:border-[#c8a84b] focus:outline-none"
+                              className="w-full min-h-[44px] px-3 rounded-xl bg-surface-bg/75 border border-white/12 text-sm text-white font-mono tabular-nums focus:border-accent focus:outline-none"
                             />
                           </label>
                         </div>
                         {preview && (
-                          <p className="text-[11px] text-[#25d366]/90 tabular-nums">
+                          <p className="text-[11px] text-success/90 tabular-nums">
                             Nuevo stock: <strong>{preview.nextStock} {line.unidad}</strong> · Costo prom.:{' '}
                             <strong>${preview.nextWeightedCost.toFixed(2)}</strong>
                           </p>
@@ -970,7 +970,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
 
                 <div className="flex items-center justify-between pt-3 border-t border-white/10 tabular-nums">
                   <span className="text-xs text-[rgba(240,230,211,0.7)]">Total real de recepción</span>
-                  <span className="font-mono text-lg font-bold text-[#e8d090]">
+                  <span className="font-mono text-lg font-bold text-accent-bright">
                     {formatMoney(receiveTotalCents)}
                   </span>
                 </div>
@@ -980,7 +980,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                     type="button"
                     disabled={busy}
                     onClick={() => setReceivingPo(null)}
-                    className="flex-1 min-h-[48px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-[#f0e6d3] active:scale-[0.98]"
+                    className="flex-1 min-h-[48px] px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-label-primary active:scale-[0.98]"
                   >
                     Cancelar
                   </button>
@@ -988,7 +988,7 @@ export const SuppliersPurchasesPanel: React.FC<SuppliersPurchasesPanelProps> = R
                     type="button"
                     disabled={busy}
                     onClick={() => void handleConfirmReceiveOrder()}
-                    className="flex-1 min-h-[48px] px-4 rounded-2xl bg-[#25d366] hover:bg-[#31df71] text-[#0a0a0b] text-xs font-bold disabled:opacity-45 inline-flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                    className="flex-1 min-h-[48px] px-4 rounded-2xl bg-success hover:bg-[#31df71] text-label-inverse text-xs font-bold disabled:opacity-45 inline-flex items-center justify-center gap-1.5 active:scale-[0.98]"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     {busy ? 'Aplicando...' : 'Confirmar entrada'}

@@ -128,7 +128,7 @@ export const RecipeCostManagerPanel: React.FC<RecipeCostManagerPanelProps> = Rea
     return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Product Selector List */}
-        <div className="lg:col-span-5 ios-glass-card p-4 sm:p-5 space-y-3">
+        <div className="lg:col-span-5 surface-card p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-serif text-base font-bold text-white">Recetas y Costos</h3>
             <span className="text-xs text-[rgba(240,230,211,0.65)] tabular-nums">
@@ -142,7 +142,7 @@ export const RecipeCostManagerPanel: React.FC<RecipeCostManagerPanelProps> = Rea
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar platillo o bebida..."
-              className="w-full min-h-[44px] pl-9 pr-3 rounded-2xl bg-[#0a0a0b]/70 border border-white/10 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-[#c8a84b] focus:outline-none"
+              className="w-full min-h-[44px] pl-9 pr-3 rounded-2xl bg-surface-bg/70 border border-white/10 text-sm text-white placeholder:text-[rgba(240,230,211,0.45)] focus:border-accent focus:outline-none"
             />
           </div>
           <div className="max-h-[380px] overflow-y-auto divide-y divide-white/[0.06] pr-1">
@@ -157,7 +157,7 @@ export const RecipeCostManagerPanel: React.FC<RecipeCostManagerPanelProps> = Rea
                   type="button"
                   onClick={() => setSelectedProductKey(prod.key)}
                   className={`w-full min-h-[54px] px-3 py-2.5 text-left flex items-center justify-between gap-3 rounded-xl transition-colors ${
-                    isSelected ? 'bg-[#c8a84b]/15 text-white' : 'hover:bg-white/[0.04] text-[#f0e6d3]'
+                    isSelected ? 'bg-accent/15 text-white' : 'hover:bg-white/[0.04] text-label-primary'
                   }`}
                 >
                   <div className="min-w-0">
@@ -169,7 +169,7 @@ export const RecipeCostManagerPanel: React.FC<RecipeCostManagerPanelProps> = Rea
                   <div className="text-right shrink-0 tabular-nums">
                     {r ? (
                       <>
-                        <div className="text-xs font-mono font-bold text-[#e8d090]">
+                        <div className="text-xs font-mono font-bold text-accent-bright">
                           {margin.marginPct.toFixed(1)}%
                         </div>
                         <div className="text-[11px] text-[rgba(240,230,211,0.58)]">
@@ -187,7 +187,7 @@ export const RecipeCostManagerPanel: React.FC<RecipeCostManagerPanelProps> = Rea
         </div>
 
         {/* Active Recipe Editor */}
-        <div className="lg:col-span-7 ios-glass-card p-5 space-y-5">
+        <div className="lg:col-span-7 surface-card p-5 space-y-5">
           {!activeProduct ? (
             <div className="py-12 text-center text-sm text-[rgba(240,230,211,0.65)]">
               Selecciona un producto para definir su receta y costo.
@@ -212,7 +212,7 @@ export const RecipeCostManagerPanel: React.FC<RecipeCostManagerPanelProps> = Rea
                   </div>
                   <div>
                     <div className="text-[11px] text-[rgba(240,230,211,0.6)]">Costo</div>
-                    <div className="text-sm font-mono font-bold text-[#e5a43b]">
+                    <div className="text-sm font-mono font-bold text-warning">
                       {formatMoney(activeCostCents)}
                     </div>
                   </div>
@@ -221,10 +221,10 @@ export const RecipeCostManagerPanel: React.FC<RecipeCostManagerPanelProps> = Rea
                     <div
                       className={`text-sm font-mono font-bold ${
                         activeMargin.marginPct >= 60
-                          ? 'text-[#25d366]'
+                          ? 'text-success'
                           : activeMargin.marginPct >= 35
-                          ? 'text-[#e8d090]'
-                          : 'text-[#e05252]'
+                          ? 'text-accent-bright'
+                          : 'text-danger'
                       }`}
                     >
                       {activeRecipe ? `${activeMargin.marginPct.toFixed(1)}%` : '—'}
@@ -242,7 +242,7 @@ export const RecipeCostManagerPanel: React.FC<RecipeCostManagerPanelProps> = Rea
                     id="recipe-ing-select"
                     value={selectedClave}
                     onChange={(e) => setSelectedClave(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-2xl bg-[#0a0a0b]/70 border border-white/12 text-sm text-white focus:border-[#c8a84b] focus:outline-none"
+                    className="w-full min-h-[44px] px-3 rounded-2xl bg-surface-bg/70 border border-white/12 text-sm text-white focus:border-accent focus:outline-none"
                   >
                     <option value="">Selecciona un insumo...</option>
                     {inventoryList.map((inv) => (
@@ -263,14 +263,14 @@ export const RecipeCostManagerPanel: React.FC<RecipeCostManagerPanelProps> = Rea
                     step="0.001"
                     value={qtyInput}
                     onChange={(e) => setQtyInput(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-2xl bg-[#0a0a0b]/70 border border-white/12 text-sm text-white font-mono tabular-nums focus:border-[#c8a84b] focus:outline-none"
+                    className="w-full min-h-[44px] px-3 rounded-2xl bg-surface-bg/70 border border-white/12 text-sm text-white font-mono tabular-nums focus:border-accent focus:outline-none"
                   />
                 </div>
                 <div className="sm:col-span-3">
                   <button
                     type="submit"
                     disabled={saving || !selectedClave}
-                    className="w-full min-h-[44px] px-4 rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap transition-colors"
+                    className="w-full min-h-[44px] px-4 rounded-2xl bg-accent hover:bg-accent-bright text-label-inverse text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap transition-colors"
                   >
                     <Plus className="w-4 h-4 shrink-0" /> Agregar
                   </button>
@@ -302,14 +302,14 @@ export const RecipeCostManagerPanel: React.FC<RecipeCostManagerPanelProps> = Rea
                           </div>
                         </div>
                         <div className="flex items-center gap-3 shrink-0 tabular-nums">
-                          <span className="font-mono text-sm font-semibold text-[#e8d090]">
+                          <span className="font-mono text-sm font-semibold text-accent-bright">
                             {formatMoney(lineCost)}
                           </span>
                           <button
                             type="button"
                             onClick={() => void handleRemoveIngredient(ing.inventoryClave)}
                             aria-label={`Quitar ${ing.inventoryName}`}
-                            className="w-10 h-10 rounded-xl hover:bg-[#e05252]/15 text-[#e05252] flex items-center justify-center transition-colors"
+                            className="w-10 h-10 rounded-xl hover:bg-danger/15 text-danger flex items-center justify-center transition-colors"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>

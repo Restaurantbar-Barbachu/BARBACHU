@@ -329,7 +329,7 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
                       {op.lastError ? ` · ${op.lastError}` : ''}
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-[#e5a43b]/20 text-[#eed889] text-[10px] font-bold uppercase shrink-0">
+                  <span className="px-2 py-0.5 rounded-full bg-[#e5a43b]/20 text-[#eed889] text-caption font-bold uppercase shrink-0">
                     Pendiente
                   </span>
                 </div>
@@ -426,11 +426,11 @@ export const DeviceSyncModal: React.FC<DeviceSyncModalProps> = ({
                           }`}
                         />
                         <span className="font-bold text-white truncate">{term.staffName}</span>
-                        <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] uppercase font-bold text-[#e8d090]">
+                        <span className="px-1.5 py-0.5 rounded bg-white/10 text-caption uppercase font-bold text-[#e8d090]">
                           {term.staffRole}
                         </span>
                         {isThisDevice && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#25d366]/20 text-[10px] font-bold text-[#25d366]">
+                          <span className="px-1.5 py-0.5 rounded bg-[#25d366]/20 text-caption font-bold text-[#25d366]">
                             Este dispositivo
                           </span>
                         )}

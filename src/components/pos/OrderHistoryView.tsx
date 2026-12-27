@@ -302,17 +302,17 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
         : dt.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
 
       return (
-        <div className="rounded-2xl bg-[#161618]/90 border border-white/10 hover:border-[#c8a84b]/45 transition-colors overflow-hidden">
+        <div className="rounded-2xl bg-surface-elevated/90 border border-white/10 hover:border-accent/45 transition-colors overflow-hidden">
           <div className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">
                 <span className="font-mono font-bold text-white tabular-nums">{entry.folio}</span>
                 <span className="text-[rgba(240,230,211,0.4)]">·</span>
-                <span className="font-semibold text-[#e8d090]">{entry.locationText}</span>
+                <span className="font-semibold text-accent-bright">{entry.locationText}</span>
                 <span className="text-[rgba(240,230,211,0.4)]">·</span>
                 <span
                   className={`text-xs font-bold uppercase tracking-wide ${
-                    entry.paid ? 'text-[#25d366]' : 'text-[#e5a43b]'
+                    entry.paid ? 'text-success' : 'text-warning'
                   }`}
                 >
                   {entry.statusLabel}
@@ -322,7 +322,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
 
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[rgba(240,230,211,0.72)] tabular-nums">
                 <span className="inline-flex items-center gap-1.5 font-medium text-white">
-                  <UserIcon className="w-3.5 h-3.5 text-[#c8a84b] shrink-0" />
+                  <UserIcon className="w-3.5 h-3.5 text-accent shrink-0" />
                   <span>{entry.customerName || 'Cliente general'}</span>
                 </span>
                 {entry.customerPhone && (
@@ -346,11 +346,11 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
 
             <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-white/10">
               <div className="text-left lg:text-right tabular-nums mr-1">
-                <div className="font-mono font-bold text-base text-[#e8d090]">
+                <div className="font-mono font-bold text-base text-accent-bright">
                   {formatMoney(entry.totalCents)}
                 </div>
                 {entry.discountCents > 0 && (
-                  <div className="text-[11px] text-[#25d366]">
+                  <div className="text-[11px] text-success">
                     Desc. -{formatMoney(entry.discountCents)}
                   </div>
                 )}
@@ -364,9 +364,9 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
               >
                 <span className="inline-flex shrink-0">
                   {isExpanded ? (
-                    <ChevronUp className="w-3.5 h-3.5 text-[#c8a84b]" />
+                    <ChevronUp className="w-3.5 h-3.5 text-accent" />
                   ) : (
-                    <ChevronDown className="w-3.5 h-3.5 text-[#c8a84b]" />
+                    <ChevronDown className="w-3.5 h-3.5 text-accent" />
                   )}
                 </span>
                 <span>{isExpanded ? 'Ocultar detalle' : 'Ver detalle'}</span>
@@ -376,7 +376,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                 <button
                   type="button"
                   onClick={() => onOpenReceipt(entry.sourceSale!)}
-                  className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                  className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-accent hover:bg-accent-bright text-label-inverse text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                 >
                   <Printer className="w-3.5 h-3.5" /> Reimprimir Ticket
                 </button>
@@ -385,7 +385,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                   <button
                     type="button"
                     onClick={() => onOpenPreCheck(entry.sourceOrder!)}
-                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#173c34] hover:bg-[#28584c] border border-[#c8a84b]/40 text-[#e8d090] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-success-surface hover:bg-[#28584c] border border-accent/40 text-accent-bright text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                   >
                     <FileText className="w-3.5 h-3.5" /> Pre-cuenta
                   </button>
@@ -395,18 +395,18 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
           </div>
 
           {isExpanded && (
-            <div className="px-4 pb-4 pt-3 border-t border-white/10 bg-[#0a0a0b]/55 space-y-3 text-xs">
+            <div className="px-4 pb-4 pt-3 border-t border-white/10 bg-surface-bg/55 space-y-3 text-xs">
               {(entry.customerAddress || entry.note) && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[rgba(240,230,211,0.78)]">
                   {entry.customerAddress && (
                     <div>
-                      <span className="text-[#c8a84b] font-semibold">Dirección: </span>
+                      <span className="text-accent font-semibold">Dirección: </span>
                       {entry.customerAddress}
                     </div>
                   )}
                   {entry.note && (
                     <div>
-                      <span className="text-[#c8a84b] font-semibold">Nota general: </span>
+                      <span className="text-accent font-semibold">Nota general: </span>
                       {entry.note}
                     </div>
                   )}
@@ -434,7 +434,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                           <td className="py-2 pr-3 text-white align-top">
                             <div className="font-semibold">{item.name}</div>
                             {mods.length > 0 && (
-                              <div className="text-[11px] text-[#e8d090]">
+                              <div className="text-[11px] text-accent-bright">
                                 {mods
                                   .map((m) =>
                                     m.priceCents > 0
@@ -453,7 +453,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                           <td className="py-2 pr-3 text-[11px] uppercase text-[rgba(240,230,211,0.68)] align-top">
                             {item.station || 'cocina'}
                           </td>
-                          <td className="py-2 text-right font-mono font-bold text-[#e8d090] align-top">
+                          <td className="py-2 text-right font-mono font-bold text-accent-bright align-top">
                             {formatMoney(lineTotalCents(item))}
                           </td>
                         </tr>
@@ -475,9 +475,9 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
     return (
       <div className="space-y-5">
         {/* Header & Summary Strip */}
-        <div className="p-5 ios-glass-card flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="p-5 surface-card flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-2xl bg-[#173c34] border border-[#c8a84b]/40 text-[#e8d090] flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-2xl bg-success-surface border border-accent/40 text-accent-bright flex items-center justify-center shrink-0">
               <History className="w-5 h-5" />
             </div>
             <div className="min-w-0">
@@ -503,7 +503,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
             <button
               type="button"
               onClick={handleExportHistoryCsv}
-              className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#173c34] hover:bg-[#28584c] border border-[#c8a84b]/40 text-xs font-bold text-[#e8d090] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-success-surface hover:bg-[#28584c] border border-accent/40 text-xs font-bold text-accent-bright inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
             >
               <Download className="w-3.5 h-3.5" /> <span>Exportar CSV</span>
             </button>
@@ -512,49 +512,49 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
 
         {/* Summary Metrics */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums">
-          <div className="p-4 ios-glass-card">
-            <div className="text-[11px] uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold">
+          <div className="surface-card p-4">
+            <div className="text-footnote text-label-secondary font-semibold">
               Tickets Encontrados
             </div>
-            <div className="text-2xl font-mono font-bold text-white mt-1">
+            <div className="text-2xl font-mono font-bold text-label-primary mt-1">
               {summaryStats.count}
             </div>
-            <div className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5">
+            <div className="text-footnote text-label-secondary mt-0.5">
               {summaryStats.paidCount} pagados · {summaryStats.count - summaryStats.paidCount} activos
             </div>
           </div>
 
-          <div className="p-4 ios-glass-card">
-            <div className="text-[11px] uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold">
+          <div className="surface-card p-4">
+            <div className="text-footnote text-label-secondary font-semibold">
               Monto Acumulado (Filtro)
             </div>
-            <div className="text-2xl font-mono font-bold text-[#25d366] mt-1">
+            <div className="text-2xl font-mono font-bold text-success mt-1">
               {formatMoney(summaryStats.totalCents)}
             </div>
-            <div className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5">
+            <div className="text-footnote text-label-secondary mt-0.5">
               Suma de resultados visibles
             </div>
           </div>
 
-          <div className="p-4 ios-glass-card">
-            <div className="text-[11px] uppercase tracking-[0.08em] text-[rgba(240,230,211,0.68)] font-semibold">
+          <div className="surface-card p-4">
+            <div className="text-footnote text-label-secondary font-semibold">
               Ticket Promedio
             </div>
-            <div className="text-2xl font-mono font-bold text-[#e8d090] mt-1">
+            <div className="text-2xl font-mono font-bold text-accent-bright mt-1">
               {formatMoney(summaryStats.avgCents)}
             </div>
-            <div className="text-xs text-[rgba(240,230,211,0.68)] mt-0.5">
+            <div className="text-footnote text-label-secondary mt-0.5">
               Por pedido filtrado
             </div>
           </div>
         </div>
 
         {/* Search & Date Filter Controls */}
-        <div className="p-4 ios-glass-card space-y-3.5">
+        <div className="surface-card p-4 space-y-3.5">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
             {/* Customer / Folio Search */}
             <div className="lg:col-span-5 relative">
-              <label htmlFor="history-search-input" className="block text-[11px] uppercase tracking-[0.06em] text-[rgba(240,230,211,0.68)] font-semibold mb-1">
+              <label htmlFor="history-search-input" className="block text-footnote text-label-secondary font-semibold mb-1">
                 Buscar por Cliente, Folio o Mesero
               </label>
               <div className="relative">
@@ -564,7 +564,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Ej. Juan Pérez, BC-00012, #45, Mesa 3..."
-                  className="w-full min-h-[44px] pl-10 pr-10 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-sm text-white placeholder-[rgba(240,230,211,0.52)] focus:outline-none focus:border-[#c8a84b]"
+                  className="w-full min-h-[44px] pl-10 pr-10 py-2 rounded-2xl bg-surface-bg/75 border border-white/10 text-sm text-white placeholder-[rgba(240,230,211,0.52)] focus:outline-none focus:border-accent"
                 />
                 <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-[rgba(240,230,211,0.68)]" />
                 {searchQuery && (
@@ -582,7 +582,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
 
             {/* Date From */}
             <div className="sm:col-span-6 lg:col-span-2">
-              <label htmlFor="history-date-from" className="block text-[11px] uppercase tracking-[0.06em] text-[rgba(240,230,211,0.68)] font-semibold mb-1">
+              <label htmlFor="history-date-from" className="block text-footnote text-label-secondary font-semibold mb-1">
                 Fecha Desde
               </label>
               <div className="relative">
@@ -591,14 +591,14 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                   type="date"
                   value={dateFrom}
                   onChange={(e) => handleDateInputChange('from', e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-xs text-white focus:outline-none focus:border-[#c8a84b] tabular-nums"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-inner bg-surface-bg border border-separator text-footnote text-label-primary focus:outline-none focus:border-accent tabular-nums"
                 />
               </div>
             </div>
 
             {/* Date To */}
             <div className="sm:col-span-6 lg:col-span-2">
-              <label htmlFor="history-date-to" className="block text-[11px] uppercase tracking-[0.06em] text-[rgba(240,230,211,0.68)] font-semibold mb-1">
+              <label htmlFor="history-date-to" className="block text-footnote text-label-secondary font-semibold mb-1">
                 Fecha Hasta
               </label>
               <input
@@ -606,20 +606,20 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                 type="date"
                 value={dateTo}
                 onChange={(e) => handleDateInputChange('to', e.target.value)}
-                className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-xs text-white focus:outline-none focus:border-[#c8a84b] tabular-nums"
+                className="w-full min-h-[44px] px-3 py-2 rounded-inner bg-surface-bg border border-separator text-footnote text-label-primary focus:outline-none focus:border-accent tabular-nums"
               />
             </div>
 
             {/* Service Filter */}
             <div className="lg:col-span-3">
-              <label htmlFor="history-service-filter" className="block text-[11px] uppercase tracking-[0.06em] text-[rgba(240,230,211,0.68)] font-semibold mb-1">
+              <label htmlFor="history-service-filter" className="block text-footnote text-label-secondary font-semibold mb-1">
                 Tipo de Servicio
               </label>
               <select
                 id="history-service-filter"
                 value={serviceFilter}
                 onChange={(e) => setServiceFilter(e.target.value as 'all' | ServiceType)}
-                className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-xs text-white font-semibold focus:outline-none focus:border-[#c8a84b]"
+                className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-surface-bg/75 border border-white/10 text-xs text-white font-semibold focus:outline-none focus:border-accent"
               >
                 <option value="all">Todos los servicios</option>
                 <option value="mesa">Mesa (Salón)</option>
@@ -635,7 +635,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[rgba(240,230,211,0.68)] mr-1">
-                <Calendar className="w-3.5 h-3.5 text-[#c8a84b]" /> Rango rápido:
+                <Calendar className="w-3.5 h-3.5 text-accent" /> Rango rápido:
               </span>
               {DATE_PRESETS.map((p) => (
                 <button
@@ -645,8 +645,8 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                   className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
                     datePreset === p.id &&
                     (p.id !== 'all' || (!dateFrom && !dateTo))
-                      ? 'bg-[#c8a84b] border-[#c8a84b] text-[#0a0a0b]'
-                      : 'bg-white/[0.04] border-white/10 text-[rgba(240,230,211,0.78)] hover:border-[#c8a84b]/60'
+                      ? 'bg-accent border-accent text-label-inverse'
+                      : 'bg-white/[0.04] border-white/10 text-[rgba(240,230,211,0.78)] hover:border-accent/60'
                   }`}
                 >
                   {p.label}
@@ -655,7 +655,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0a0a0b]/75 border border-white/10">
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-surface-bg/75 border border-white/10">
                 {(
                   [
                     { id: 'all', label: 'Todos' },
@@ -669,7 +669,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                     onClick={() => setStatusFilter(tab.id)}
                     className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
                       statusFilter === tab.id
-                        ? 'bg-[#173c34] text-[#e8d090] border border-[#c8a84b]/40'
+                        ? 'bg-success-surface text-accent-bright border border-accent/40'
                         : 'text-[rgba(240,230,211,0.65)] hover:text-white'
                     }`}
                   >
@@ -682,7 +682,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                 <button
                   type="button"
                   onClick={handleClearFilters}
-                  className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-[#e8d090] inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-accent-bright inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" /> Limpiar filtros
                 </button>
@@ -710,8 +710,8 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
             void fetchHistoryBatch({ reset: false, from: dateFrom, to: dateTo })
           }
           emptyState={
-            <div className="p-10 ios-glass-card text-center space-y-3">
-              <History className="w-8 h-8 mx-auto text-[#c8a84b]/60" />
+            <div className="p-10 surface-card text-center space-y-3">
+              <History className="w-8 h-8 mx-auto text-accent/60" />
               <div className="space-y-1">
                 <p className="text-sm font-bold text-white">
                   No se encontraron tickets con los filtros actuales
@@ -724,7 +724,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                 <button
                   type="button"
                   onClick={handleClearFilters}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] text-xs font-bold inline-flex items-center gap-1.5"
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-accent hover:bg-accent-bright text-label-inverse text-xs font-bold inline-flex items-center gap-1.5"
                 >
                   <RotateCcw className="w-3.5 h-3.5" /> Restablecer filtros
                 </button>

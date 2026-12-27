@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, FolderTree, Layers, Tag } from 'lucide-react';
+import { SectionHeader, ToolbarGroup } from '../ui';
 import type { CatalogCategoryNode, MainCatalogCategory } from '../../utils/catalogHierarchy';
 
 interface CategorySidebarProps {
@@ -47,7 +48,7 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
             key={cat.id}
             className={`rounded-2xl border transition-colors ${
               isCatActive
-                ? 'bg-[#c8a84b]/10 border-[#c8a84b]/45'
+                ? 'bg-accent/10 border-accent/45'
                 : 'bg-white/[0.02] border-white/[0.06] hover:border-white/15'
             }`}
           >
@@ -62,13 +63,13 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
             >
               <span className="flex items-center gap-2 min-w-0">
                 {isCatActive ? (
-                  <ChevronDown className="w-3.5 h-3.5 text-[#c8a84b] shrink-0" />
+                  <ChevronDown className="w-3.5 h-3.5 text-accent shrink-0" />
                 ) : (
                   <ChevronRight className="w-3.5 h-3.5 text-[rgba(240,230,211,0.68)] shrink-0" />
                 )}
                 <span
                   className={`text-xs font-bold truncate ${
-                    isCatActive ? 'text-[#e8d090]' : 'text-[#f0e6d3]'
+                    isCatActive ? 'text-accent-bright' : 'text-label-primary'
                   }`}
                 >
                   {cat.name}
@@ -77,7 +78,7 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
               <span
                 className={`px-2 py-0.5 rounded-full text-[11px] font-mono tabular-nums shrink-0 ${
                   isCatActive
-                    ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
+                    ? 'bg-accent text-label-inverse font-bold'
                     : 'bg-white/[0.07] text-[rgba(240,230,211,0.72)]'
                 }`}
               >
@@ -95,12 +96,12 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
                   }}
                   className={`w-full min-h-[36px] px-2.5 py-1 rounded-xl text-left text-[11px] font-semibold flex items-center justify-between gap-1.5 transition-colors ${
                     selectedSubcategory === 'Todas'
-                      ? 'bg-[#173c34] text-[#25d366] border border-[#25d366]/50 font-bold'
+                      ? 'bg-success-surface text-success border border-success/50 font-bold'
                       : 'text-[rgba(240,230,211,0.72)] hover:bg-white/[0.05]'
                   }`}
                 >
                   <span className="truncate">Todas las subcategorías</span>
-                  <span className="font-mono text-[10px] tabular-nums opacity-85 shrink-0">{cat.count}</span>
+                  <span className="font-mono text-caption tabular-nums opacity-85 shrink-0">{cat.count}</span>
                 </button>
 
                 {cat.subcategories.map((sub) => {
@@ -117,7 +118,7 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
                         }}
                         className={`w-full min-h-[36px] px-2.5 py-1 rounded-xl text-left text-[11px] flex items-center justify-between gap-1.5 transition-colors ${
                           isSubActive
-                            ? 'bg-[#173c34] text-[#25d366] border border-[#25d366]/50 font-bold'
+                            ? 'bg-success-surface text-success border border-success/50 font-bold'
                             : 'text-[rgba(240,230,211,0.78)] hover:bg-white/[0.05]'
                         }`}
                       >
@@ -125,11 +126,11 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
                           <Layers className="w-3 h-3 shrink-0 opacity-75" />
                           <span className="truncate">{sub.name}</span>
                         </span>
-                        <span className="font-mono text-[10px] tabular-nums opacity-85 shrink-0">{sub.count}</span>
+                        <span className="font-mono text-caption tabular-nums opacity-85 shrink-0">{sub.count}</span>
                       </button>
 
                       {isSubActive && sub.groups.length > 1 && (
-                        <div className="pl-3 ml-2 border-l border-[#25d366]/30 space-y-1 py-0.5">
+                        <div className="pl-3 ml-2 border-l border-success/30 space-y-1 py-0.5">
                           <button
                             type="button"
                             onClick={() => {
@@ -138,12 +139,12 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
                             }}
                             className={`w-full min-h-[34px] px-2 py-1 rounded-lg text-left text-[11px] flex items-center justify-between gap-1 transition-colors ${
                               selectedGroup === 'Todos'
-                                ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
+                                ? 'bg-accent text-label-inverse font-bold'
                                 : 'text-[rgba(240,230,211,0.72)] hover:bg-white/[0.05]'
                             }`}
                           >
                             <span className="truncate">Todos los grupos</span>
-                            <span className="font-mono text-[10px] tabular-nums shrink-0">{sub.count}</span>
+                            <span className="font-mono text-caption tabular-nums shrink-0">{sub.count}</span>
                           </button>
 
                           {sub.groups.map((grp) => {
@@ -158,7 +159,7 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
                                 }}
                                 className={`w-full min-h-[34px] px-2 py-1 rounded-lg text-left text-[11px] flex items-center justify-between gap-1 transition-colors ${
                                   isGrpActive
-                                    ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
+                                    ? 'bg-accent text-label-inverse font-bold'
                                     : 'text-[rgba(240,230,211,0.75)] hover:bg-white/[0.05]'
                                 }`}
                               >
@@ -166,7 +167,7 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
                                   <Tag className="w-2.5 h-2.5 shrink-0 opacity-75" />
                                   <span className="truncate">{grp.name}</span>
                                 </span>
-                                <span className="font-mono text-[10px] tabular-nums shrink-0">{grp.count}</span>
+                                <span className="font-mono text-caption tabular-nums shrink-0">{grp.count}</span>
                               </button>
                             );
                           })}
@@ -186,52 +187,57 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
   return (
     <aside aria-label="Navegación de categorías del catálogo" className="w-full md:w-52 lg:w-56 shrink-0">
       {/* Desktop / Tablet Vertical Tree Sidebar */}
-      <div className="hidden md:flex flex-col gap-3 p-3.5 ios-glass-card md:sticky md:top-[calc(76px+env(safe-area-inset-top,0px))] max-h-[calc(100dvh-110px)] overflow-y-auto">
-        <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
-          <div className="flex items-center gap-2 min-w-0">
-            <FolderTree className="w-4 h-4 text-[#c8a84b] shrink-0" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-white truncate">
-              Categorías
-            </h3>
-          </div>
-          <span className="px-2 py-0.5 rounded-full bg-white/[0.07] text-[11px] font-mono text-[#e8d090] tabular-nums shrink-0">
-            {totalCatalogCount}
-          </span>
-        </div>
+      <div className="hidden md:flex flex-col gap-3 p-3.5 surface-card md:sticky md:top-[calc(76px+env(safe-area-inset-top,0px))] max-h-[calc(100dvh-110px)] overflow-y-auto">
+        <SectionHeader
+          title="Categorías"
+          as="h3"
+          className="border-b border-separator"
+          action={
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-pill bg-white/[0.07] text-caption font-mono text-accent-bright tabular-nums shrink-0">
+              <FolderTree className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
+              {totalCatalogCount}
+            </span>
+          }
+        />
 
         {/* Station quick filter */}
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0a0a0b]/70 border border-white/10">
+        <ToolbarGroup
+          mode="text"
+          spacing="compact"
+          ariaLabel="Filtro de estación"
+          className="w-full"
+        >
           {(['todas', 'cocina', 'barra'] as const).map((st) => (
             <button
               key={st}
               type="button"
               onClick={() => onChangeStationFilter(st)}
-              className={`min-h-[32px] px-2 py-1 rounded-lg text-[11px] font-bold uppercase transition-colors truncate ${
+              className={`flex-1 min-w-0 min-h-[34px] px-2 py-1 rounded-lg text-caption font-semibold transition-colors truncate ${
                 stationFilter === st
-                  ? 'bg-[#c8a84b] text-[#0a0a0b]'
-                  : 'text-[rgba(240,230,211,0.68)] hover:text-white'
+                  ? 'bg-accent text-label-inverse font-bold'
+                  : 'text-label-secondary hover:text-label-primary'
               }`}
             >
-              {st}
+              {st === 'todas' ? 'Todas' : st === 'cocina' ? 'Cocina' : 'Barra'}
             </button>
           ))}
-        </div>
+        </ToolbarGroup>
 
         {renderTreeNodes(false)}
       </div>
 
       {/* Mobile Compact Collapsible Bar + Quick Category/Subcategory Pills */}
-      <div className="md:hidden p-3 ios-glass-card space-y-2.5">
+      <div className="md:hidden p-3 surface-card space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setMobileDrawerOpen((prev) => !prev)}
             aria-expanded={mobileDrawerOpen}
-            className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0a0a0b]/75 border border-[#c8a84b]/40 flex items-center justify-between gap-2 text-left"
+            className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 rounded-xl bg-surface-bg/75 border border-accent/40 flex items-center justify-between gap-2 text-left"
           >
             <span className="flex items-center gap-2 min-w-0">
-              <FolderTree className="w-4 h-4 text-[#c8a84b] shrink-0" />
-              <span className="text-xs font-bold text-[#e8d090] truncate">
+              <FolderTree className="w-4 h-4 text-accent shrink-0" />
+              <span className="text-xs font-bold text-accent-bright truncate">
                 {searchActive
                   ? 'Resultados de búsqueda'
                   : `${selectedCategory}${selectedSubcategory !== 'Todas' ? ` › ${selectedSubcategory}` : ''}${
@@ -240,28 +246,33 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
               </span>
             </span>
             <ChevronDown
-              className={`w-4 h-4 text-[#c8a84b] shrink-0 transition-transform ${
+              className={`w-4 h-4 text-accent shrink-0 transition-transform ${
                 mobileDrawerOpen ? 'rotate-180' : ''
               }`}
             />
           </button>
 
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0a0a0b]/70 border border-white/10 shrink-0">
+          <ToolbarGroup
+            mode="text"
+            spacing="compact"
+            ariaLabel="Filtro de estación móvil"
+            className="shrink-0"
+          >
             {(['todas', 'cocina', 'barra'] as const).map((st) => (
               <button
                 key={st}
                 type="button"
                 onClick={() => onChangeStationFilter(st)}
-                className={`min-h-[36px] px-2 py-1 rounded-lg text-[10px] font-bold uppercase transition-colors ${
+                className={`min-h-[36px] px-2 py-1 rounded-lg text-caption font-semibold transition-colors ${
                   stationFilter === st
-                    ? 'bg-[#c8a84b] text-[#0a0a0b]'
-                    : 'text-[rgba(240,230,211,0.72)]'
+                    ? 'bg-accent text-label-inverse font-bold'
+                    : 'text-label-secondary'
                 }`}
               >
-                {st === 'todas' ? 'Todo' : st}
+                {st === 'todas' ? 'Todo' : st === 'cocina' ? 'Cocina' : 'Barra'}
               </button>
             ))}
-          </div>
+          </ToolbarGroup>
         </div>
 
         {/* Fast 1-tap Categoría & Subcategoría Horizontal Strips */}
@@ -275,8 +286,8 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
                   onClick={() => onSelectCategory(cat.name)}
                   className={`flex-none min-h-[38px] px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap transition-colors ${
                     selectedCategory === cat.name
-                      ? 'bg-[#c8a84b] text-[#0a0a0b] border-[#c8a84b]'
-                      : 'bg-[#161618] text-[rgba(240,230,211,0.78)] border-white/15'
+                      ? 'bg-accent text-label-inverse border-accent'
+                      : 'bg-surface-elevated text-[rgba(240,230,211,0.78)] border-white/15'
                   }`}
                 >
                   {cat.name} ({cat.count})
@@ -291,7 +302,7 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
                   onClick={() => onSelectSubcategory('Todas')}
                   className={`flex-none min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold border whitespace-nowrap transition-colors ${
                     selectedSubcategory === 'Todas'
-                      ? 'bg-[#173c34] text-[#25d366] border-[#25d366]/55'
+                      ? 'bg-success-surface text-success border-success/55'
                       : 'bg-white/[0.04] text-[rgba(240,230,211,0.72)] border-white/10'
                   }`}
                 >
@@ -304,7 +315,7 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
                     onClick={() => onSelectSubcategory(sub.name)}
                     className={`flex-none min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-semibold border whitespace-nowrap transition-colors ${
                       selectedSubcategory === sub.name
-                        ? 'bg-[#173c34] text-[#25d366] border-[#25d366]/55 font-bold'
+                        ? 'bg-success-surface text-success border-success/55 font-bold'
                         : 'bg-white/[0.04] text-[rgba(240,230,211,0.72)] border-white/10'
                     }`}
                   >
@@ -321,7 +332,7 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
                   onClick={() => onSelectGroup('Todos')}
                   className={`flex-none min-h-[34px] px-2.5 py-0.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap transition-colors ${
                     selectedGroup === 'Todos'
-                      ? 'bg-[#c8a84b]/25 text-[#e8d090] border-[#c8a84b]'
+                      ? 'bg-accent/25 text-accent-bright border-accent'
                       : 'bg-white/[0.03] text-[rgba(240,230,211,0.72)] border-white/10'
                   }`}
                 >
@@ -334,7 +345,7 @@ export const CategorySidebar: React.FC<CategorySidebarProps> = ({
                     onClick={() => onSelectGroup(grp.name)}
                     className={`flex-none min-h-[34px] px-2.5 py-0.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap transition-colors ${
                       selectedGroup === grp.name
-                        ? 'bg-[#c8a84b]/25 text-[#e8d090] border-[#c8a84b]'
+                        ? 'bg-accent/25 text-accent-bright border-accent'
                         : 'bg-white/[0.03] text-[rgba(240,230,211,0.72)] border-white/10'
                     }`}
                   >

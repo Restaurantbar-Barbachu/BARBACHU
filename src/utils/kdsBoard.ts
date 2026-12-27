@@ -224,15 +224,13 @@ export function resolveOrderDominantStation(
   return allBarra ? 'barra' : 'cocina';
 }
 
-export function evaluateKdsTicketSla(
+function evaluateKdsStationSla(
   order: Order,
-  stationFilter: KdsStationFilter = 'todas',
-  nowMs: number = Date.now()
+  station: KdsStation,
+  elapsedSeconds: number
 ): KdsTicketSlaStatus {
-  const elapsedSeconds = getKdsTicketElapsedSeconds(order.createdAt, nowMs);
   const elapsedMinutes = Math.floor(elapsedSeconds / 60);
-  const dominantStation = resolveOrderDominantStation(order, stationFilter);
-  const rule = KDS_SLA_THRESHOLDS[dominantStation][order.priority === 'alta' ? 'alta' : 'normal'];
+  const rule = KDS_SLA_THRESHOLDS[station][order.priority === 'alta' ? 'alta' : 'normal'];
   const targetMinutes = rule.criticalMin;
   const targetSeconds = targetMinutes * 60;
   const isActiveForSla = order.status === 'sent' || order.status === 'preparing';
@@ -241,7 +239,7 @@ export function evaluateKdsTicketSla(
   const progressPct =
     targetSeconds > 0 ? Math.min(100, Math.round((elapsedSeconds / targetSeconds) * 100)) : 0;
   const severity: KdsSlaSeverity = isActiveForSla
-    ? getKdsSlaSeverity(elapsedSeconds / 60, order.priority, dominantStation)
+    ? getKdsSlaSeverity(elapsedSeconds / 60, order.priority, station)
     : 'normal';
 
   return {
@@ -254,8 +252,79 @@ export function evaluateKdsTicketSla(
     isOverdue,
     overdueSeconds,
     severity,
-    dominantStation,
+    dominantStation: station,
   };
+}
+
+const SLA_SEVERITY_RANK: Record<KdsSlaSeverity, number> = {
+  normal: 0,
+  warning: 1,
+  critical: 2,
+};
+
+export function evaluateKdsTicketSla(
+  order: Order,
+  stationFilter: KdsStationFilter = 'todas',
+  nowMs: number = Date.now()
+): KdsTicketSlaStatus {
+  const elapsedSeconds = getKdsTicketElapsedSeconds(order.createdAt, nowMs);
+
+  if (stationFilter === 'todas') {
+    const activeItems = order.items.filter(
+      (it) => it.itemStatus !== 'ready' && it.itemStatus !== 'served'
+    );
+    const hasPendingCocina = activeItems.some((it) => (it.station || 'cocina') === 'cocina');
+    const hasPendingBarra = activeItems.some((it) => (it.station || 'cocina') === 'barra');
+
+    if (hasPendingCocina && hasPendingBarra) {
+      const cocinaSla = evaluateKdsStationSla(order, 'cocina', elapsedSeconds);
+      const barraSla = evaluateKdsStationSla(order, 'barra', elapsedSeconds);
+      if (barraSla.isOverdue !== cocinaSla.isOverdue) {
+        return barraSla.isOverdue ? barraSla : cocinaSla;
+      }
+      if (barraSla.isOverdue && cocinaSla.isOverdue) {
+        return barraSla.overdueSeconds >= cocinaSla.overdueSeconds ? barraSla : cocinaSla;
+      }
+      if (SLA_SEVERITY_RANK[barraSla.severity] !== SLA_SEVERITY_RANK[cocinaSla.severity]) {
+        return SLA_SEVERITY_RANK[barraSla.severity] > SLA_SEVERITY_RANK[cocinaSla.severity]
+          ? barraSla
+          : cocinaSla;
+      }
+      return barraSla.progressPct > cocinaSla.progressPct ? barraSla : cocinaSla;
+    }
+  }
+
+  const dominantStation = resolveOrderDominantStation(order, stationFilter);
+  return evaluateKdsStationSla(order, dominantStation, elapsedSeconds);
+}
+
+export function sortKdsTicketsByUrgency(
+  orders: ReadonlyArray<Order>,
+  stationFilter: KdsStationFilter = 'todas',
+  nowMs: number = Date.now()
+): Order[] {
+  return [...orders].sort((a, b) => {
+    const slaA = evaluateKdsTicketSla(a, stationFilter, nowMs);
+    const slaB = evaluateKdsTicketSla(b, stationFilter, nowMs);
+    if (slaA.isOverdue !== slaB.isOverdue) {
+      return slaA.isOverdue ? -1 : 1;
+    }
+    if (slaA.isOverdue && slaB.isOverdue && slaA.overdueSeconds !== slaB.overdueSeconds) {
+      return slaB.overdueSeconds - slaA.overdueSeconds;
+    }
+    const prioA = a.priority === 'alta' ? 1 : 0;
+    const prioB = b.priority === 'alta' ? 1 : 0;
+    if (prioA !== prioB) {
+      return prioB - prioA;
+    }
+    const sevDiff = SLA_SEVERITY_RANK[slaB.severity] - SLA_SEVERITY_RANK[slaA.severity];
+    if (sevDiff !== 0) {
+      return sevDiff;
+    }
+    const timeA = Date.parse(a.createdAt) || 0;
+    const timeB = Date.parse(b.createdAt) || 0;
+    return timeA - timeB;
+  });
 }
 
 export function computeKdsBoardSlaSummary(

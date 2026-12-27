@@ -145,7 +145,7 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
           Aplicación del Modificador
         </span>
         <span
-          className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+          className={`text-caption font-semibold px-2 py-0.5 rounded-md ${
             normalized.mode === 'all'
               ? 'bg-white/10 text-[rgba(240,230,211,0.8)]'
               : isValid
@@ -205,7 +205,7 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
                 categories: [],
               })
             }
-            className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+            className={`min-h-[34px] px-2.5 py-1 rounded-lg text-caption font-bold border transition-colors ${
               isOnlyCurrentProduct
                 ? 'bg-[#25d366]/20 border-[#25d366]/60 text-[#25d366]'
                 : 'bg-white/[0.04] border-white/10 text-[rgba(240,230,211,0.78)] hover:bg-white/[0.08]'
@@ -250,7 +250,7 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
               <button
                 type="button"
                 onClick={handleClearSpecific}
-                className="min-h-[32px] px-2 text-[10px] font-semibold text-[#e05252] hover:underline"
+                className="min-h-[32px] px-2 text-caption font-semibold text-[#e05252] hover:underline"
               >
                 <span>Limpiar</span>
               </button>
@@ -285,7 +285,7 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
                   <button
                     type="button"
                     onClick={handleSelectVisibleProducts}
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-semibold text-[#e8d090] whitespace-nowrap transition-colors"
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-caption font-semibold text-[#e8d090] whitespace-nowrap transition-colors"
                   >
                     <span>+ Visibles</span>
                   </button>
@@ -327,7 +327,7 @@ export const ModifierScopePicker: React.FC<ModifierScopePickerProps> = ({
                           </span>
                           <span className="font-semibold truncate">{prod.name}</span>
                         </span>
-                        <span className="text-[10px] text-[rgba(240,230,211,0.68)] shrink-0 tabular-nums">
+                        <span className="text-caption text-[rgba(240,230,211,0.68)] shrink-0 tabular-nums">
                           {prod.category} · #{prod.key}
                         </span>
                       </button>

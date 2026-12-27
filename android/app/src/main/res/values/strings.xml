@@ -4,4 +4,14 @@
     <string name="title_activity_main">Barbachu POS</string>
     <string name="package_name">com.barbachu.pos</string>
     <string name="custom_url_scheme">com.barbachu.pos</string>
+    <string name="widget_barbachu_description">Resumen rápido de pedidos abiertos, cocina lista y ventas del día en Barbachu POS.</string>
+    <string name="widget_label_open">Abiertos</string>
+    <string name="widget_label_ready">Listos</string>
+    <string name="widget_label_sales">Ventas Hoy</string>
+    <string name="widget_status_offline">Sin conexión</string>
+    <string name="widget_refresh_cd">Actualizar resumen de Barbachu POS</string>
+    <string name="widget_updated_prefix">Act. %1$s</string>
+    <string name="widget_updated_default">Act. —</string>
+    <string name="widget_action_pos">POS</string>
+    <string name="widget_action_kitchen">Cocina</string>
 </resources>

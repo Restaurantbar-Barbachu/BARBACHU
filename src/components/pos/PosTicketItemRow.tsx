@@ -120,7 +120,7 @@ export const PosTicketItemRow: React.FC<PosTicketItemRowProps> = React.memo(
                 {mods.map((mod, mi) => (
                   <span
                     key={`${mod.name}-${mi}`}
-                    className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-lg bg-[#c8a84b]/15 text-[#e8d090] text-[10px] font-semibold border border-[#c8a84b]/30"
+                    className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-lg bg-[#c8a84b]/15 text-[#e8d090] text-caption font-semibold border border-[#c8a84b]/30"
                   >
                     <span>
                       {mod.name} {mod.priceCents > 0 ? `(+${formatMoney(mod.priceCents)})` : ''}

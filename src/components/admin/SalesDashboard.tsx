@@ -45,9 +45,9 @@ const SalesVolumeTooltip = ({
   const tickets = payload[0]?.payload?.tickets ?? 0;
 
   return (
-    <div className="rounded-2xl bg-[#161618]/95 backdrop-blur-xl border border-white/15 px-3.5 py-2.5 text-xs shadow-2xl space-y-1">
+    <div className="rounded-2xl bg-surface-elevated/95 backdrop-blur-xl border border-white/15 px-3.5 py-2.5 text-xs shadow-2xl space-y-1">
       <p className="font-serif font-bold text-white">{label}</p>
-      <p className="font-mono font-bold text-[#e8d090] tabular-nums">
+      <p className="font-mono font-bold text-accent-bright tabular-nums">
         ${amount.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN
       </p>
       <p className="text-[rgba(240,230,211,0.68)] tabular-nums">
@@ -75,10 +75,10 @@ const ProductPerformanceTooltip = ({
   if (!active || !row) return null;
 
   return (
-    <div className="rounded-2xl bg-[#161618]/95 backdrop-blur-xl border border-white/15 px-3.5 py-2.5 text-xs shadow-2xl space-y-1">
+    <div className="rounded-2xl bg-surface-elevated/95 backdrop-blur-xl border border-white/15 px-3.5 py-2.5 text-xs shadow-2xl space-y-1">
       <p className="font-semibold text-white">{row.fullName}</p>
       <p className="text-[rgba(240,230,211,0.72)]">{row.categoria}</p>
-      <p className="font-mono font-bold text-[#e8d090] tabular-nums">
+      <p className="font-mono font-bold text-accent-bright tabular-nums">
         ${row.ingresos.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN
         {' · '}
         {row.unidades} {row.unidades === 1 ? 'unidad' : 'unidades'}
@@ -145,12 +145,12 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
   return (
     <section
       aria-label="Analítica ejecutiva de ventas en tiempo real"
-      className="ios-glass-card p-5 sm:p-6 space-y-6 text-left"
+      className="surface-card p-5 sm:p-6 space-y-6 text-left"
     >
       {/* Header & Range Switch */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-white/10">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[#c8a84b]/15 border border-[#c8a84b]/30 flex items-center justify-center text-[#e8d090] shrink-0">
+          <div className="w-10 h-10 rounded-2xl bg-accent/15 border border-accent/30 flex items-center justify-center text-accent-bright shrink-0">
             <BarChart3 className="w-5 h-5" />
           </div>
           <div>
@@ -169,7 +169,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
           <div
             role="group"
             aria-label="Rango de días para volumen de ventas"
-            className="inline-flex p-1 rounded-2xl bg-[#0a0a0b]/80 border border-white/10"
+            className="inline-flex p-1 rounded-2xl bg-surface-bg/80 border border-white/10"
           >
             {([7, 14, 30] as const).map((days) => (
               <button
@@ -178,7 +178,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
                 onClick={() => setRangeDays(days)}
                 className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   rangeDays === days
-                    ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
+                    ? 'bg-accent text-label-inverse font-bold'
                     : 'text-[rgba(240,230,211,0.72)] hover:text-white'
                 }`}
               >
@@ -191,7 +191,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
             <button
               type="button"
               onClick={onOpenReports}
-              className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-[#e8d090] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-accent-bright inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             >
               Ver Reportes Completos <ArrowRight className="w-3.5 h-3.5" />
             </button>
@@ -202,10 +202,10 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
       {(isLoadingRange || isPartialCoverage) && (
         <div
           role="status"
-          className="px-4 py-2.5 rounded-2xl bg-[#0a0a0b]/60 border border-[#c8a84b]/30 text-xs text-[#e8d090] flex items-center justify-between gap-3"
+          className="px-4 py-2.5 rounded-2xl bg-surface-bg/60 border border-accent/30 text-xs text-accent-bright flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2 min-w-0">
-            {isLoadingRange && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[#c8a84b]" />}
+            {isLoadingRange && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-accent" />}
             <span>
               {isLoadingRange
                 ? `Cargando historial real de los últimos ${rangeDays} días desde Firestore...`
@@ -218,7 +218,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
             <button
               type="button"
               onClick={() => onEnsureRangeDays(rangeDays)}
-              className="px-2.5 py-1 rounded-lg bg-[#c8a84b]/20 hover:bg-[#c8a84b]/30 text-[#e8d090] font-semibold whitespace-nowrap shrink-0"
+              className="px-2.5 py-1 rounded-lg bg-accent/20 hover:bg-accent/30 text-accent-bright font-semibold whitespace-nowrap shrink-0"
             >
               Reintentar
             </button>
@@ -228,9 +228,9 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
 
       {/* Real-time KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
-        <div className="p-4 rounded-2xl bg-[#0a0a0b]/55 border border-white/10">
+        <div className="p-4 rounded-2xl bg-surface-bg/55 border border-white/10">
           <div className="text-xs text-[rgba(240,230,211,0.68)] font-medium">Ventas de Hoy</div>
-          <div className="text-xl lg:text-2xl font-mono font-bold text-[#e8d090] mt-1">
+          <div className="text-xl lg:text-2xl font-mono font-bold text-accent-bright mt-1">
             {formatMoney(summary.todayRevenueCents)}
           </div>
           <div className="text-[11px] text-[rgba(240,230,211,0.68)] mt-1">
@@ -238,7 +238,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#0a0a0b]/55 border border-white/10">
+        <div className="p-4 rounded-2xl bg-surface-bg/55 border border-white/10">
           <div className="text-xs text-[rgba(240,230,211,0.68)] font-medium">Tickets Cobrados Hoy</div>
           <div className="text-xl lg:text-2xl font-mono font-bold text-white mt-1">
             {summary.todayTickets}
@@ -248,7 +248,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#0a0a0b]/55 border border-white/10">
+        <div className="p-4 rounded-2xl bg-surface-bg/55 border border-white/10">
           <div className="text-xs text-[rgba(240,230,211,0.68)] font-medium">Ticket Promedio</div>
           <div className="text-xl lg:text-2xl font-mono font-bold text-white mt-1">
             {formatMoney(summary.averageTicketCents)}
@@ -258,9 +258,9 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#0a0a0b]/55 border border-white/10">
+        <div className="p-4 rounded-2xl bg-surface-bg/55 border border-white/10">
           <div className="text-xs text-[rgba(240,230,211,0.68)] font-medium">Producto Líder</div>
-          <div className="text-sm lg:text-base font-bold text-[#25d366] mt-1.5 truncate">
+          <div className="text-sm lg:text-base font-bold text-success mt-1.5 truncate">
             {summary.topProductName || 'Sin registros aún'}
           </div>
           <div className="text-[11px] text-[rgba(240,230,211,0.68)] mt-1">
@@ -277,7 +277,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
         <div className="xl:col-span-7 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-[#c8a84b]" />
+              <TrendingUp className="w-4 h-4 text-accent" />
               <h4 className="font-serif font-bold text-base text-white text-balance">
                 Volumen de Ventas Diarias ($ MXN)
               </h4>
@@ -285,14 +285,14 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
             <div
               role="group"
               aria-label="Tipo de gráfica de ventas diarias"
-              className="inline-flex p-1 rounded-xl bg-[#0a0a0b]/80 border border-white/10 text-xs"
+              className="inline-flex p-1 rounded-xl bg-surface-bg/80 border border-white/10 text-xs"
             >
               <button
                 type="button"
                 onClick={() => setChartStyle('area')}
                 className={`min-h-[32px] px-2.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
                   chartStyle === 'area'
-                    ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
+                    ? 'bg-accent text-label-inverse font-bold'
                     : 'text-[rgba(240,230,211,0.68)] hover:text-white'
                 }`}
               >
@@ -303,7 +303,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
                 onClick={() => setChartStyle('bar')}
                 className={`min-h-[32px] px-2.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
                   chartStyle === 'bar'
-                    ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
+                    ? 'bg-accent text-label-inverse font-bold'
                     : 'text-[rgba(240,230,211,0.68)] hover:text-white'
                 }`}
               >
@@ -325,7 +325,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
                   <button
                     type="button"
                     onClick={onOpenPos}
-                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-accent hover:bg-accent-bright text-label-inverse text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     Ir al Comandero <ArrowRight className="w-3.5 h-3.5" />
                   </button>
@@ -394,7 +394,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
         <div className="xl:col-span-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <UtensilsCrossed className="w-4 h-4 text-[#c8a84b]" />
+              <UtensilsCrossed className="w-4 h-4 text-accent" />
               <h4 className="font-serif font-bold text-base text-white text-balance">
                 Productos Más Vendidos
               </h4>
@@ -402,14 +402,14 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
             <div
               role="group"
               aria-label="Métrica de rendimiento de productos"
-              className="inline-flex p-1 rounded-xl bg-[#0a0a0b]/80 border border-white/10 text-xs"
+              className="inline-flex p-1 rounded-xl bg-surface-bg/80 border border-white/10 text-xs"
             >
               <button
                 type="button"
                 onClick={() => setProductMetric('revenue')}
                 className={`min-h-[32px] px-2.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
                   productMetric === 'revenue'
-                    ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
+                    ? 'bg-accent text-label-inverse font-bold'
                     : 'text-[rgba(240,230,211,0.72)] hover:text-white'
                 }`}
               >
@@ -420,7 +420,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
                 onClick={() => setProductMetric('units')}
                 className={`min-h-[32px] px-2.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
                   productMetric === 'units'
-                    ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
+                    ? 'bg-accent text-label-inverse font-bold'
                     : 'text-[rgba(240,230,211,0.72)] hover:text-white'
                 }`}
               >
@@ -477,7 +477,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
                 </ResponsiveContainer>
               </div>
 
-              <div className="divide-y divide-white/10 rounded-2xl bg-[#0a0a0b]/50 border border-white/10 overflow-hidden text-xs tabular-nums">
+              <div className="divide-y divide-white/10 rounded-2xl bg-surface-bg/50 border border-white/10 overflow-hidden text-xs tabular-nums">
                 {topProducts.slice(0, 5).map((item, idx) => {
                   const sharePct =
                     totalTopRevenue > 0 ? Math.round((item.ingresos / totalTopRevenue) * 100) : 0;
@@ -487,7 +487,7 @@ export const SalesDashboard: React.FC<SalesDashboardProps> = ({
                       className="flex items-center justify-between gap-2 px-3.5 py-2"
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-mono font-bold text-[#e8d090] w-5 shrink-0">
+                        <span className="font-mono font-bold text-accent-bright w-5 shrink-0">
                           #{idx + 1}
                         </span>
                         <span className="font-semibold text-white truncate">{item.fullName}</span>

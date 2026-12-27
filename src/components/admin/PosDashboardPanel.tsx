@@ -173,10 +173,10 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
     >
       {/* Left: Sales Trends Chart */}
       {canViewFinancials && (
-      <div className={`${colSpanClass} p-5 sm:p-6 ios-glass-card flex flex-col justify-between gap-4`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
+      <div className={`${colSpanClass} surface-card p-5 sm:p-6 flex flex-col justify-between gap-4`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-separator">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#c8a84b]/15 border border-[#c8a84b]/30 flex items-center justify-center text-[#e8d090] shrink-0">
+            <div className="w-10 h-10 rounded-inner bg-accent/15 border border-accent/30 flex items-center justify-center text-accent-bright shrink-0">
               <TrendingUp className="w-4 h-4" />
             </div>
             <div>
@@ -308,10 +308,10 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
 
       {/* Right: Current Inventory Levels Chart */}
       {canViewInventory && (
-      <div className={`${colSpanClass} p-5 sm:p-6 ios-glass-card flex flex-col justify-between gap-4`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
+      <div className={`${colSpanClass} surface-card p-5 sm:p-6 flex flex-col justify-between gap-4`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-separator">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#173c34] border border-[#25d366]/30 flex items-center justify-center text-[#25d366] shrink-0">
+            <div className="w-10 h-10 rounded-inner bg-success-surface border border-success/30 flex items-center justify-center text-success shrink-0">
               <Package className="w-4 h-4" />
             </div>
             <div>
@@ -414,10 +414,10 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
       <div
         role={thresholdMonitor.hasLowStockWarning ? 'alert' : undefined}
         aria-live={thresholdMonitor.hasLowStockWarning ? 'polite' : undefined}
-        className={`xl:col-span-12 p-5 sm:p-6 ios-glass-card space-y-4 ${
+        className={`xl:col-span-12 surface-card p-5 sm:p-6 space-y-4 ${
           thresholdMonitor.hasLowStockWarning
-            ? 'border-[#e05252]/45 bg-[#1b1416]/90'
-            : 'border-white/10'
+            ? 'border-danger/45 bg-surface-elevated'
+            : 'border-separator'
         }`}
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">

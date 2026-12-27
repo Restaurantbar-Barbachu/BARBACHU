@@ -475,7 +475,7 @@ export const EmployeePinAuthPanel: React.FC<EmployeePinAuthPanelProps> = ({
                         <div className="text-sm font-bold text-white truncate flex items-center justify-between gap-2">
                           <span className="truncate">{emp.name}</span>
                           {!empPosAccess.allowed ? (
-                            <span className="px-1.5 py-0.5 rounded-md bg-[#e05252]/15 border border-[#e05252]/30 text-[10px] font-semibold text-[#e05252] shrink-0">
+                            <span className="px-1.5 py-0.5 rounded-md bg-[#e05252]/15 border border-[#e05252]/30 text-caption font-semibold text-[#e05252] shrink-0">
                               Sin acceso-pos
                             </span>
                           ) : (

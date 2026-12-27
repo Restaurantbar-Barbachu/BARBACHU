@@ -26,6 +26,7 @@ ReactDOM.createRoot(rootElement).render(
 
 const SW_VERSION_STORAGE_KEY = 'barbachu.pos.sw_version.v1';
 const SW_RELOAD_GUARD_KEY = 'barbachu.pos.sw_reloaded_ver.v1';
+const SW_UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 
 function getCurrentAppSwVersion(): string {
   try {
@@ -172,6 +173,22 @@ async function registerServiceWorker() {
     } catch {
       // Ignore localStorage quota/privacy errors
     }
+
+    let lastUpdateCheckAt = Date.now();
+    const checkForSwUpdate = () => {
+      if (navigator.onLine === false) return;
+      const now = Date.now();
+      if (now - lastUpdateCheckAt < SW_UPDATE_CHECK_INTERVAL_MS) return;
+      lastUpdateCheckAt = now;
+      void reg.update().catch(() => undefined);
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        checkForSwUpdate();
+      }
+    });
+    window.addEventListener('online', checkForSwUpdate);
 
     void reg.update().catch(() => undefined);
   } catch {

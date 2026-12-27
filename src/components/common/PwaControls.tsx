@@ -53,7 +53,7 @@ export const OfflineIndicator: React.FC = () => {
       <div
         role="status"
         aria-live="polite"
-        className="w-full bg-[#173c34]/95 backdrop-blur-xl border-b border-[#c8a84b]/45 px-3 py-1.5 flex items-center justify-center gap-2.5 text-xs font-semibold text-[#e8d090] text-center"
+        className="w-full bg-success-surface/95 backdrop-blur-xl border-b border-accent/45 px-3 py-1.5 flex items-center justify-center gap-2.5 text-xs font-semibold text-accent-bright text-center"
       >
         <CloudUpload className="w-3.5 h-3.5 text-[#c8a84b] shrink-0" />
         <span className="tabular-nums">
@@ -66,7 +66,7 @@ export const OfflineIndicator: React.FC = () => {
               window.dispatchEvent(new CustomEvent('barbachu:request-queue-flush'));
             }
           }}
-          className="min-h-[30px] px-2.5 rounded-lg bg-[#c8a84b]/20 hover:bg-[#c8a84b]/35 border border-[#c8a84b]/40 text-[#e8d090] text-[11px] font-bold active:scale-95 transition-transform whitespace-nowrap"
+          className="min-h-[40px] px-3.5 rounded-xl bg-accent/20 hover:bg-accent/35 border border-accent/40 text-accent-bright text-xs font-bold touch-manipulation active:scale-95 transition-transform whitespace-nowrap"
         >
           Reintentar
         </button>
@@ -78,9 +78,9 @@ export const OfflineIndicator: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="w-full bg-[#1a160c]/95 backdrop-blur-xl border-b border-[#e5a43b]/40 px-3 py-1.5 flex items-center justify-center gap-2 text-xs font-semibold text-[#eed889] text-center"
+      className="w-full bg-[#1a160c]/95 backdrop-blur-xl border-b border-warning/40 px-3 py-1.5 flex items-center justify-center gap-2 text-xs font-semibold text-accent-bright text-center"
     >
-      <WifiOff className="w-3.5 h-3.5 text-[#e5a43b] shrink-0" />
+      <WifiOff className="w-3.5 h-3.5 text-warning shrink-0" />
       <span className="tabular-nums">
         {queuedCount > 0
           ? `Sin conexión · ${queuedCount} comanda${queuedCount === 1 ? '' : 's'} guardada${queuedCount === 1 ? '' : 's'} en cola local`
@@ -121,9 +121,9 @@ export const SwUpdateBanner: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="w-full bg-[#161618] border-b border-[#c8a84b]/45 px-3 py-2 flex flex-wrap items-center justify-center gap-2.5 text-xs text-[#f0e6d3]"
+      className="w-full bg-surface-elevated border-b border-accent/45 px-3 py-2 flex flex-wrap items-center justify-center gap-2.5 text-xs text-label-primary"
     >
-      <RefreshCw className="w-3.5 h-3.5 text-[#e8d090] shrink-0" />
+      <RefreshCw className="w-3.5 h-3.5 text-accent-bright shrink-0" />
       <span className="font-medium text-center">
         {hasActiveOrder
           ? 'Nueva versión lista · Envía o cobra tu comanda actual antes de actualizar.'
@@ -136,7 +136,7 @@ export const SwUpdateBanner: React.FC = () => {
           onClick={() => {
             applyPendingServiceWorkerUpdate();
           }}
-          className="min-h-[32px] px-3 py-1 rounded-xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] font-bold text-xs disabled:opacity-45 transition-colors whitespace-nowrap"
+          className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-accent hover:bg-accent-bright text-label-inverse font-bold text-xs disabled:opacity-45 touch-manipulation active:scale-[0.97] transition-[background-color,transform] whitespace-nowrap"
         >
           {hasActiveOrder ? 'Esperando comanda' : 'Actualizar ahora'}
         </button>
@@ -144,7 +144,7 @@ export const SwUpdateBanner: React.FC = () => {
           type="button"
           onClick={() => setDismissed(true)}
           aria-label="Posponer actualización"
-          className="min-h-[32px] px-2.5 py-1 rounded-xl border border-white/15 bg-white/[0.05] text-[rgba(240,230,211,0.78)] hover:text-white text-xs whitespace-nowrap"
+          className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-white/15 bg-white/[0.05] text-[rgba(240,230,211,0.78)] hover:text-white text-xs touch-manipulation active:scale-[0.97] transition-[color,transform] whitespace-nowrap"
         >
           Después
         </button>
@@ -175,8 +175,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
         aria-label="Instalar App"
         className={
           compact
-            ? 'min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-[#e8d090] border border-white/15 text-xs font-semibold inline-flex items-center gap-1.5 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-95 whitespace-nowrap shrink-0'
-            : 'w-full min-h-[44px] py-2 px-3 rounded-2xl border border-[#c8a84b]/35 bg-[#1a1b1f] text-[#e8d090] text-xs font-bold hover:bg-[#c8a84b]/15 transition-colors flex items-center justify-center gap-2 whitespace-nowrap'
+            ? 'min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-accent-bright border border-white/15 text-xs font-semibold inline-flex items-center gap-1.5 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-95 whitespace-nowrap shrink-0'
+            : 'w-full min-h-[44px] py-2 px-3 rounded-2xl border border-accent/35 bg-[#1a1b1f] text-accent-bright text-xs font-bold hover:bg-accent/15 transition-colors flex items-center justify-center gap-2 whitespace-nowrap'
         }
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
@@ -202,8 +202,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
           aria-label={labelFull}
           className={
             compact
-              ? 'min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-[#e8d090] border border-white/15 text-xs font-semibold inline-flex items-center gap-1.5 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-95 whitespace-nowrap shrink-0'
-              : 'w-full min-h-[44px] py-2 px-3 rounded-2xl border border-white/15 bg-white/[0.04] text-[#e8d090] text-xs font-semibold hover:bg-white/[0.1] transition-colors flex items-center justify-center gap-2 whitespace-nowrap'
+              ? 'min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-accent-bright border border-white/15 text-xs font-semibold inline-flex items-center gap-1.5 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-95 whitespace-nowrap shrink-0'
+              : 'w-full min-h-[44px] py-2 px-3 rounded-2xl border border-white/15 bg-white/[0.04] text-accent-bright text-xs font-semibold hover:bg-white/[0.1] transition-colors flex items-center justify-center gap-2 whitespace-nowrap'
           }
         >
           <Download className="w-3.5 h-3.5 shrink-0" />
@@ -239,7 +239,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
                     type="button"
                     onClick={() => setShowInstallGuide(false)}
                     aria-label="Cerrar guía de instalación"
-                    className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-[#f0e6d3] shrink-0"
+                    className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-label-primary shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -252,7 +252,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
                     </li>
                     <li>
                       Desliza hacia abajo y selecciona{' '}
-                      <strong className="text-[#e8d090]">Agregar a inicio</strong>.
+                      <strong className="text-accent-bright">Agregar a inicio</strong>.
                     </li>
                     <li>
                       Confirma en <strong className="text-white">Agregar</strong> para abrir Barbachu en pantalla completa.
@@ -264,8 +264,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
                       Abre el menú <strong className="text-white">⋮</strong> de Chrome en la esquina superior derecha.
                     </li>
                     <li>
-                      Selecciona <strong className="text-[#e8d090]">Instalar aplicación</strong> o{' '}
-                      <strong className="text-[#e8d090]">Agregar a pantalla principal</strong>.
+                      Selecciona <strong className="text-accent-bright">Instalar aplicación</strong> o{' '}
+                      <strong className="text-accent-bright">Agregar a pantalla principal</strong>.
                     </li>
                     <li>
                       Confirma para acceder como app independiente con soporte offline.
@@ -275,7 +275,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
                 <button
                   type="button"
                   onClick={() => setShowInstallGuide(false)}
-                  className="w-full min-h-[44px] rounded-2xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] text-xs font-bold transition-colors"
+                  className="w-full min-h-[44px] rounded-2xl bg-accent hover:bg-accent-bright text-label-inverse text-xs font-bold transition-colors"
                 >
                   Entendido
                 </button>
