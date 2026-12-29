@@ -1,18 +1,25 @@
 import { initializeApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
   connectAuthEmulator,
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
+  initializeAuth,
+  inMemoryPersistence,
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  type Auth,
   type User,
 } from 'firebase/auth';
 import {
   clearIndexedDbPersistence,
   collection,
   connectFirestoreEmulator,
+  disableNetwork,
   doc,
   enableNetwork,
   getDocFromServer,
@@ -163,10 +170,13 @@ export function getFirestoreConnectionConfig() {
 
 function buildBaseFirestoreSettings(): FirestoreSettings {
   if (typeof window !== 'undefined' && !isFirebaseEmulatorActive) {
-    // Auto-detect buffering proxies/iframes without forcing aggressive 15s long-poll resets
-    // that trigger Firestore watch-stream assertion failures (ID: ca9 / We: -1) on WebKit/Safari.
+    // Auto-detect buffering proxies/iframes with a 25s long-poll timeout (avoids premature
+    // hanging-GET drops without aggressive 15s resets that trigger watch-stream ID: ca9 on WebKit).
     return {
       experimentalAutoDetectLongPolling: true,
+      experimentalLongPollingOptions: {
+        timeoutSeconds: 25,
+      },
     };
   }
   return {};
@@ -394,15 +404,17 @@ if (typeof window !== 'undefined') {
   });
 
   let sawOfflineEvent = typeof navigator !== 'undefined' && navigator.onLine === false;
+  let pausedForPageHide = false;
 
-  const resumeFirestoreNetwork = () => {
+  const resumeFirestoreNetwork = (force = false) => {
     if (firestoreTerminated || !isFirebaseConfigured) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       sawOfflineEvent = true;
       return;
     }
-    if (!sawOfflineEvent) return;
+    if (!force && !sawOfflineEvent && !pausedForPageHide) return;
     sawOfflineEvent = false;
+    pausedForPageHide = false;
     void enableNetwork(db).catch(() => {
       sawOfflineEvent = true;
     });
@@ -411,15 +423,44 @@ if (typeof window !== 'undefined') {
   window.addEventListener('offline', () => {
     sawOfflineEvent = true;
   });
-  window.addEventListener('online', resumeFirestoreNetwork);
+  window.addEventListener('online', () => resumeFirestoreNetwork());
+  window.addEventListener('pagehide', () => {
+    if (firestoreTerminated || !isFirebaseConfigured) return;
+    // Close active WebChannel Listen streams gracefully before BFCache/navigation kills them.
+    pausedForPageHide = true;
+    void disableNetwork(db).catch(() => undefined);
+  });
+  window.addEventListener('pageshow', () => {
+    if (pausedForPageHide || sawOfflineEvent) {
+      resumeFirestoreNetwork(true);
+    }
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && sawOfflineEvent) {
-      resumeFirestoreNetwork();
+    if (document.visibilityState === 'visible' && (sawOfflineEvent || pausedForPageHide)) {
+      resumeFirestoreNetwork(true);
     }
   });
 }
 
-export const auth = getAuth(app);
+function createResilientAuth(): Auth {
+  if (typeof window === 'undefined') {
+    return getAuth(app);
+  }
+  try {
+    // Use localStorage-backed persistence instead of indexedDBLocalPersistence to avoid
+    // Firebase Auth's 2.5s cross-tab IndexedDB polling timeout (Error: DB_TIMEOUT) on
+    // iOS WebKit, iframes, and devices sharing IndexedDB with Firestore offline cache.
+    return initializeAuth(app, {
+      persistence: [browserLocalPersistence, browserSessionPersistence, inMemoryPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    // Reuse existing instance if already initialized (e.g., HMR)
+    return getAuth(app);
+  }
+}
+
+export const auth = createResilientAuth();
 
 if (isFirebaseEmulatorActive) {
   const authUrl = getViteEnv('VITE_FIREBASE_AUTH_EMULATOR_URL') || 'http://127.0.0.1:9099';
