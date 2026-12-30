@@ -32,6 +32,7 @@ import { PWAInstallButton } from '../common/PwaControls';
 import { SwipeToDeleteRow } from '../common/SwipeToDeleteRow';
 import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { setActiveOrderDraftState } from '../../utils/swUpdate';
+import { loadStrictStockLock } from '../../utils/catalogExtras';
 import {
   buildSyncedMenuSections,
   buildWhatsAppCartOrderUrl,
@@ -715,8 +716,10 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
       item.productKey ||
       MENU_ITEM_TO_PRODUCT_KEY[item.id] ||
       (item.id.startsWith('live-') ? item.id.slice(5) : undefined);
-    const groups = resolveItemModifierGroups(item, pKey ? liveByKey.get(pKey) : undefined);
-    const isSoldOut = Boolean(item.soldOut);
+    const liveMatch = pKey ? liveByKey.get(pKey) : undefined;
+    const groups = resolveItemModifierGroups(item, liveMatch);
+    const strictLock = loadStrictStockLock();
+    const isSoldOut = Boolean(item.soldOut || (strictLock && liveMatch?.soldOut));
     const emoji = resolveDisplayEmoji(item);
 
     return (
@@ -993,15 +996,14 @@ export const MenuView: React.FC<MenuViewProps> = ({ onSwitchToPos }) => {
                       {sec.id === 'espec' && (
                         <div className="strip flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 sm:grid sm:grid-cols-2 xl:grid-cols-2 sm:overflow-visible">
                           {sec.items.map((item) => {
-                            const isSoldOut = Boolean(item.soldOut);
                             const pKey =
                               item.productKey ||
                               MENU_ITEM_TO_PRODUCT_KEY[item.id] ||
                               (item.id.startsWith('live-') ? item.id.slice(5) : undefined);
-                            const groups = resolveItemModifierGroups(
-                              item,
-                              pKey ? liveByKey.get(pKey) : undefined
-                            );
+                            const liveMatch = pKey ? liveByKey.get(pKey) : undefined;
+                            const strictLock = loadStrictStockLock();
+                            const isSoldOut = Boolean(item.soldOut || (strictLock && liveMatch?.soldOut));
+                            const groups = resolveItemModifierGroups(item, liveMatch);
                             return (
                               <button
                                 key={item.id}

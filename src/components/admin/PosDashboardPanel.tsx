@@ -43,17 +43,17 @@ const INVENTORY_STATUS_META: Record<
   critico: {
     label: 'Crítico',
     color: '#e05252',
-    textClass: 'text-[#e05252]',
+    textClass: 'text-danger',
   },
   bajo: {
     label: 'Bajo',
     color: '#e5a43b',
-    textClass: 'text-[#e5a43b]',
+    textClass: 'text-warning',
   },
   optimo: {
     label: 'Óptimo',
     color: '#25d366',
-    textClass: 'text-[#25d366]',
+    textClass: 'text-success',
   },
 };
 
@@ -72,9 +72,9 @@ const SalesTooltip = ({
   const tickets = point.payload?.tickets ?? 0;
 
   return (
-    <div className="rounded-2xl bg-[#161618]/95 backdrop-blur-xl border border-white/15 px-3.5 py-2.5 text-xs shadow-2xl space-y-1">
+    <div className="rounded-2xl bg-surface-elevated/95 backdrop-blur-xl border border-white/15 px-3.5 py-2.5 text-xs shadow-2xl space-y-1">
       <div className="font-serif font-bold text-white">{label}</div>
-      <div className="font-mono font-bold text-[#e8d090] tabular-nums">
+      <div className="font-mono font-bold text-accent-bright tabular-nums">
         ${amount.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN
       </div>
       <div className="text-[rgba(240,230,211,0.68)] tabular-nums">
@@ -106,13 +106,13 @@ const InventoryTooltip = ({
   const meta = INVENTORY_STATUS_META[item.status];
 
   return (
-    <div className="rounded-2xl bg-[#161618]/95 backdrop-blur-xl border border-white/15 px-3.5 py-2.5 text-xs shadow-2xl space-y-1">
+    <div className="rounded-2xl bg-surface-elevated/95 backdrop-blur-xl border border-white/15 px-3.5 py-2.5 text-xs shadow-2xl space-y-1">
       <div className="font-semibold text-white">{item.fullName}</div>
       <div className="text-[rgba(240,230,211,0.68)]">
         {item.categoria} · Estado: <strong className={meta.textClass}>{meta.label}</strong>
       </div>
       <div className="font-mono text-white tabular-nums pt-0.5">
-        Existencia: <strong className="text-[#e8d090]">{item.stock}</strong> {item.unidad}
+        Existencia: <strong className="text-accent-bright">{item.stock}</strong> {item.unidad}
         {' / '}Mín: {item.minStock}
         {item.maxStock && item.maxStock > 0 ? ` · Máx: ${item.maxStock}` : ''} {item.unidad}
       </div>
@@ -194,14 +194,14 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
           <div
             role="group"
             aria-label="Periodo de tendencia de ventas"
-            className="inline-flex p-1 rounded-2xl bg-[#0a0a0b]/80 border border-white/10 self-start sm:self-auto"
+            className="inline-flex p-1 rounded-2xl bg-surface-bg/80 border border-white/10 self-start sm:self-auto"
           >
             <button
               type="button"
               onClick={() => setSalesMode('daily')}
               className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 salesMode === 'daily'
-                  ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
+                  ? 'bg-accent text-surface-bg font-bold'
                   : 'text-[rgba(240,230,211,0.68)] hover:text-white'
               }`}
             >
@@ -212,7 +212,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
               onClick={() => setSalesMode('hourly')}
               className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 salesMode === 'hourly'
-                  ? 'bg-[#c8a84b] text-[#0a0a0b] font-bold'
+                  ? 'bg-accent text-surface-bg font-bold'
                   : 'text-[rgba(240,230,211,0.68)] hover:text-white'
               }`}
             >
@@ -222,8 +222,8 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
         </div>
 
         {(isLoadingHistory || hasPartialNotice) && (
-          <div className="px-3 py-2 rounded-xl bg-[#0a0a0b]/60 border border-[#c8a84b]/25 text-xs text-[#e8d090] flex items-center gap-2">
-            {isLoadingHistory && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[#c8a84b]" />}
+          <div className="px-3 py-2 rounded-xl bg-surface-bg/60 border border-accent/25 text-xs text-accent-bright flex items-center gap-2">
+            {isLoadingHistory && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-accent" />}
             <span>
               {isLoadingHistory
                 ? 'Cargando historial de últimos 7 días...'
@@ -245,7 +245,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
                 <button
                   type="button"
                   onClick={onOpenPos}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#c8a84b] hover:bg-[#e8d090] text-[#0a0a0b] text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-accent hover:bg-accent-bright text-surface-bg text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   Abrir Comandero <ArrowRight className="w-3.5 h-3.5" />
                 </button>
@@ -330,7 +330,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
             <button
               type="button"
               onClick={onOpenInventory}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-[#e8d090] inline-flex items-center gap-1.5 self-start sm:self-auto whitespace-nowrap shrink-0 transition-colors"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-accent-bright inline-flex items-center gap-1.5 self-start sm:self-auto whitespace-nowrap shrink-0 transition-colors"
             >
               Gestionar Stock <ArrowRight className="w-3.5 h-3.5" />
             </button>
@@ -348,7 +348,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
                 <button
                   type="button"
                   onClick={onOpenInventory}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#25d366] text-[#0a0a0b] text-xs font-bold whitespace-nowrap"
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-success text-surface-bg text-xs font-bold whitespace-nowrap"
                 >
                   Ir a Inventario
                 </button>
@@ -392,7 +392,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-xs text-[rgba(240,230,211,0.72)] tabular-nums">
           <div className="flex flex-wrap items-center gap-4">
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#e05252]" aria-hidden="true" />
+              <span className="w-2.5 h-2.5 rounded-sm bg-danger" aria-hidden="true" />
               Crítico ({inventoryMetrics.criticalCount})
             </span>
             <span className="inline-flex items-center gap-1.5">
@@ -400,7 +400,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
               Bajo ({inventoryMetrics.lowCount})
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#25d366]" aria-hidden="true" />
+              <span className="w-2.5 h-2.5 rounded-sm bg-success" aria-hidden="true" />
               Óptimo ({inventoryMetrics.healthyCount})
             </span>
           </div>
@@ -425,10 +425,10 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
             <div
               className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border ${
                 thresholdMonitor.hasLowStockWarning
-                  ? 'bg-[#e05252]/20 border-[#e05252]/40 text-[#e05252]'
+                  ? 'bg-danger/20 border-danger/40 text-danger'
                   : thresholdMonitor.nearMinItems.length > 0
-                  ? 'bg-[#e5a43b]/15 border-[#e5a43b]/35 text-[#e5a43b]'
-                  : 'bg-[#173c34] border-[#25d366]/30 text-[#25d366]'
+                  ? 'bg-warning/15 border-warning/35 text-warning'
+                  : 'bg-success/15 border-success/30 text-success'
               }`}
             >
               {thresholdMonitor.hasLowStockWarning ? (
@@ -459,8 +459,8 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
               onClick={onOpenInventory}
               className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 self-start sm:self-auto whitespace-nowrap shrink-0 transition-colors ${
                 thresholdMonitor.hasLowStockWarning
-                  ? 'bg-[#e05252] hover:bg-[#c93b3b] text-white'
-                  : 'bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[#e8d090]'
+                  ? 'bg-danger hover:bg-danger/90 text-white'
+                  : 'bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-accent-bright'
               }`}
             >
               {thresholdMonitor.hasLowStockWarning ? 'Reabastecer Stock' : 'Configurar Mín / Máx'}
@@ -482,7 +482,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
                     <span aria-hidden="true" className="text-[rgba(240,230,211,0.35)]">·</span>
                     <span className="text-[rgba(240,230,211,0.68)]">{entry.categoria}</span>
                     <span aria-hidden="true" className="text-[rgba(240,230,211,0.35)]">·</span>
-                    <span className="font-semibold text-[#e05252] inline-flex items-center gap-1">
+                    <span className="font-semibold text-danger inline-flex items-center gap-1">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       {entry.stock <= 0
                         ? 'Stock bajo (Agotado)'
@@ -520,7 +520,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
                       )}
                     </svg>
                     <span className="font-mono tabular-nums text-[rgba(240,230,211,0.75)]">
-                      Actual <strong className="text-[#e05252]">{entry.stock}</strong> / Mín{' '}
+                      Actual <strong className="text-danger">{entry.stock}</strong> / Mín{' '}
                       <strong className="text-white">{entry.minStock}</strong>
                       {entry.maxStock > 0 ? ` / Máx ${entry.maxStock}` : ''} {entry.unidad}
                     </span>
@@ -529,7 +529,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
 
                 <div className="font-mono tabular-nums text-left md:text-right shrink-0">
                   <div className="text-[rgba(240,230,211,0.65)]">Compra sugerida</div>
-                  <div className="font-bold text-[#e8d090]">
+                  <div className="font-bold text-accent-bright">
                     +{entry.suggestedReorder} {entry.unidad}
                   </div>
                 </div>
@@ -552,7 +552,7 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
                   <span className="font-semibold text-white">{entry.descripcion}</span>
                   <span className="text-[rgba(240,230,211,0.65)]"> · Próximo a umbral mínimo</span>
                 </div>
-                <span className="font-mono text-[#e5a43b] shrink-0">
+                <span className="font-mono text-warning shrink-0">
                   {entry.stock} / Mín {entry.minStock} {entry.unidad}
                 </span>
               </div>
@@ -563,11 +563,13 @@ export const PosDashboardPanel: React.FC<PosDashboardPanelProps> = ({
       )}
 
       {canViewFinancials && (
-        <DailyCashCutSummaryPanel
-          state={state}
-          onEnsureRangeDays={onEnsureRangeDays}
-          onOpenCashier={onOpenCashier}
-        />
+        <div className="col-span-full xl:col-span-12 w-full min-w-0">
+          <DailyCashCutSummaryPanel
+            state={state}
+            onEnsureRangeDays={onEnsureRangeDays}
+            onOpenCashier={onOpenCashier}
+          />
+        </div>
       )}
     </section>
   );

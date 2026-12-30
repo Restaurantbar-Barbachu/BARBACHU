@@ -29,11 +29,14 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  TrendingUp,
   UserCheck,
   Users,
   X,
   Zap,
 } from 'lucide-react';
+import { ExpensesPanel } from './ExpensesPanel';
+import { CatalogExtrasPanel } from './CatalogExtrasPanel';
 import {
   FullPosState,
   MenuSectionConfig,
@@ -107,6 +110,7 @@ interface AdminDashboardProps {
 
 type AdminTab =
   | 'catalogo'
+  | 'gastos'
   | 'usuarios'
   | 'permisos'
   | 'dispositivos'
@@ -148,7 +152,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       : unlockedByAdmin?.name || state.activeUser.name;
 
   // Catalog management state
-  const [catalogSubTab, setCatalogSubTab] = useState<'productos' | 'secciones' | 'existencias'>('productos');
+  const [catalogSubTab, setCatalogSubTab] = useState<'productos' | 'secciones' | 'existencias' | 'extras'>('productos');
   const [adminMenuSections, setAdminMenuSections] = useState<MenuSectionConfig[]>([]);
   const [search, setSearch] = useState<string>('');
   const [selectedCat, setSelectedCat] = useState<string>('TODOS');
@@ -1563,6 +1567,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const tabs: { id: AdminTab; label: string; count?: number; icon: React.ReactNode }[] = [
     { id: 'catalogo', label: 'Catálogo', count: state.products.length, icon: <Sliders className="w-3.5 h-3.5" /> },
+    { id: 'gastos', label: 'Gastos y Cajas', icon: <TrendingUp className="w-3.5 h-3.5" /> },
     { id: 'usuarios', label: 'Gestión de Empleados', count: state.users?.length || 0, icon: <Users className="w-3.5 h-3.5" /> },
     { id: 'permisos', label: 'Permisos', icon: <Shield className="w-3.5 h-3.5" /> },
     { id: 'dispositivos', label: 'Dispositivos & QR', icon: <Smartphone className="w-3.5 h-3.5" /> },
@@ -1627,6 +1632,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onSelectTab={setActiveTab}
       />
 
+      {/* TAB: GASTOS, RENTABILIDAD Y CAJAS */}
+      {activeTab === 'gastos' && (
+        <ExpensesPanel state={state} setState={setState} notify={notify} />
+      )}
+
       {/* TAB 1: CATALOGO & PRECIOS */}
       {activeTab === 'catalogo' && (
         <div className="space-y-4">
@@ -1664,9 +1674,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               Existencias por Platillo
             </button>
+            <button
+              type="button"
+              onClick={() => setCatalogSubTab('extras')}
+              className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                catalogSubTab === 'extras'
+                  ? 'bg-accent text-label-inverse'
+                  : 'text-[rgba(240,230,211,0.74)] hover:text-white'
+              }`}
+            >
+              Favoritos, Combos y Listas
+            </button>
           </div>
 
-          {catalogSubTab === 'secciones' ? (
+          {catalogSubTab === 'extras' ? (
+            <CatalogExtrasPanel state={state} notify={notify} />
+          ) : catalogSubTab === 'secciones' ? (
             <MenuSectionsManager
               firebaseUser={firebaseUser}
               workspaceOwnerUid={workspaceOwnerUid}
@@ -2299,7 +2322,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             onChange={() =>
                               handleTogglePermission(role, row.key as keyof RolePermissions)
                             }
-                            className="w-5 h-5 rounded accent-[#c8a84b] bg-surface-bg border-white/20 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                            className="w-5 h-5 rounded accent-accent bg-surface-bg border-white/20 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                           />
                         </td>
                       );
@@ -2752,7 +2775,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="checkbox"
                     checked={cleanLegacyStaff}
                     onChange={(e) => setCleanLegacyStaff(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 accent-[#c8a84b]"
+                    className="mt-0.5 w-4 h-4 accent-accent"
                   />
                   <span>
                     <strong className="text-white block">Eliminar personal y checadas ficticias</strong>
@@ -2767,7 +2790,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="checkbox"
                     checked={cleanInventory}
                     onChange={(e) => setCleanInventory(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 accent-[#c8a84b]"
+                    className="mt-0.5 w-4 h-4 accent-accent"
                   />
                   <span>
                     <strong className="text-white block">Reiniciar existencias de inventario a 0</strong>
@@ -2782,7 +2805,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="checkbox"
                     checked={cleanTestOrders}
                     onChange={(e) => setCleanTestOrders(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 accent-[#e05252]"
+                    className="mt-0.5 w-4 h-4 accent-danger"
                   />
                   <span>
                     <strong className="text-white block">Reiniciar comandas, tickets y turno en $0.00</strong>
@@ -3246,7 +3269,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       type="checkbox"
                       checked={newProdSoldOut}
                       onChange={(e) => setNewProdSoldOut(e.target.checked)}
-                      className="w-4 h-4 accent-[#e5a43b]"
+                      className="w-4 h-4 accent-warning"
                     />
                     <span className="text-white font-semibold">Marcar como Agotado temporalmente</span>
                   </label>
@@ -3500,7 +3523,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="checkbox"
                     checked={editProdEnabled}
                     onChange={(e) => setEditProdEnabled(e.target.checked)}
-                    className="w-4 h-4 accent-[#c8a84b]"
+                    className="w-4 h-4 accent-accent"
                   />
                   <span className="text-white font-semibold">
                     Habilitado en POS {editProdCat === 'MODIFICADORES' ? '/ Mod.' : 'y Menú'}
@@ -3513,7 +3536,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       type="checkbox"
                       checked={editProdSoldOut}
                       onChange={(e) => setEditProdSoldOut(e.target.checked)}
-                      className="w-4 h-4 accent-[#e5a43b]"
+                      className="w-4 h-4 accent-warning"
                     />
                     <span className="text-accent-bright font-semibold">Marcar como Agotado</span>
                   </label>

@@ -3,7 +3,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRightLeft, Clock, DollarSign, FileText, Plus, Search, X } from 'lucide-react';
 import { formatMoney } from '../../storage';
 import { useDialogA11y } from '../../hooks/useDialogA11y';
-import type { Order, OrderStatus, ServiceType } from '../../types';
+import { Flame } from 'lucide-react';
+import { buildTableHeatmapMetrics } from '../../utils/customers';
+import type { Order, OrderStatus, Sale, ServiceType } from '../../types';
 
 export interface TableLocationOption {
   service: ServiceType;
@@ -32,6 +34,8 @@ interface TableMapProps {
   onOpenOrderOps?: (order: Order, tab?: 'split' | 'transfer' | 'merge') => void;
   onGoToCash: (orderId: string) => void;
   onNotify: (msg: string) => void;
+  sales?: Sale[];
+  isAdmin?: boolean;
 }
 
 function formatElapsedTime(createdAt: string, nowMs: number): string {
@@ -62,13 +66,18 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
     onOpenOrderOps,
     onGoToCash,
     onNotify,
+    sales = [],
+    isAdmin = false,
   }) => {
     const [tableZoneFilter, setTableZoneFilter] = useState<'todas' | ServiceType>('todas');
     const [tableStatusFilter, setTableStatusFilter] = useState<'todas' | 'free' | 'busy' | 'ready'>('todas');
     const [tableSearch, setTableSearch] = useState<string>('');
     const [tableSheetLoc, setTableSheetLoc] = useState<TableLocationOption | null>(null);
+    const [heatmapMode, setHeatmapMode] = useState<boolean>(false);
 
     useDialogA11y(Boolean(tableSheetLoc), () => setTableSheetLoc(null));
+
+    const heatmapMetrics = useMemo(() => buildTableHeatmapMetrics(sales), [sales]);
 
     const readyOrdersCount = useMemo(
       () => openOrders.filter((o) => o.status === 'ready').length,
@@ -173,7 +182,41 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
                 </button>
               ))}
             </div>
+
+            {isAdmin && (
+              <button
+                type="button"
+                aria-pressed={heatmapMode}
+                onClick={() => setHeatmapMode((prev) => !prev)}
+                className={`min-h-[40px] px-3.5 rounded-inner border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                  heatmapMode
+                    ? 'bg-warning/20 border-warning text-warning'
+                    : 'bg-surface-bg/70 border-separator text-label-secondary hover:text-white'
+                }`}
+              >
+                <Flame className="w-4 h-4" aria-hidden="true" />
+                {heatmapMode ? 'Mapa de Calor: Activo' : 'Mapa de Calor'}
+              </button>
+            )}
           </div>
+
+          {heatmapMode && isAdmin && (
+            <div className="flex flex-wrap items-center gap-4 text-xs text-label-secondary pt-1 border-t border-separator">
+              <span className="font-semibold text-label-primary">Intensidad de ventas del periodo:</span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-danger" aria-hidden="true" /> Alta
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-warning" aria-hidden="true" /> Media
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-info" aria-hidden="true" /> Baja
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-surface-elevated-2 border border-separator" aria-hidden="true" /> Sin ventas
+              </span>
+            </div>
+          )}
         </div>
 
         {SECTIONS.map((sec) => {
@@ -221,6 +264,17 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
                   }, null);
 
                   const tileStateClass = hasReady ? 'ready' : isBusy ? 'busy' : 'free';
+                  const heat = heatmapMode && isAdmin
+                    ? heatmapMetrics.get(`${loc.service}::${loc.loc}`)
+                    : undefined;
+                  const heatBorderClass =
+                    heat?.tier === 'alta'
+                      ? 'border-danger/70 bg-danger/15'
+                      : heat?.tier === 'media'
+                      ? 'border-warning/65 bg-warning/12'
+                      : heat?.tier === 'baja'
+                      ? 'border-info/55 bg-info/10'
+                      : '';
 
                   return (
                     <button
@@ -235,7 +289,7 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
                           onNotify('Esta ubicación está disponible.');
                         }
                       }}
-                      className={`table-tile ${tileStateClass} w-full text-left`}
+                      className={`table-tile ${tileStateClass} ${heatBorderClass} w-full text-left`}
                     >
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-2">
@@ -243,18 +297,34 @@ export const TableMap: React.FC<TableMapProps> = React.memo(
                           <span
                             className={`text-xs font-bold uppercase tracking-wide shrink-0 ${
                               hasReady
-                                ? 'text-[#25d366]'
+                                ? 'text-success'
                                 : isBusy
-                                ? 'text-[#e8d090]'
+                                ? 'text-accent-bright'
                                 : 'text-[rgba(240,230,211,0.66)]'
                             }`}
                           >
-                            {hasReady ? 'Lista' : isBusy ? 'Ocupada' : 'Libre'}
+                            {heatmapMode && isAdmin
+                              ? heat?.tier === 'alta'
+                                ? 'Alta'
+                                : heat?.tier === 'media'
+                                ? 'Media'
+                                : heat?.tier === 'baja'
+                                ? 'Baja'
+                                : '0 vtas'
+                              : hasReady
+                              ? 'Lista'
+                              : isBusy
+                              ? 'Ocupada'
+                              : 'Libre'}
                           </span>
                         </div>
 
                         <p className="text-xs text-[rgba(240,230,211,0.72)] truncate tabular-nums">
-                          {isBusy
+                          {heatmapMode && isAdmin
+                            ? heat
+                              ? `${heat.salesCount} vtas · ${formatMoney(heat.revenueCents)}`
+                              : 'Sin ventas en el periodo'
+                            : isBusy
                             ? `${ordersAtLoc.length} cuenta${ordersAtLoc.length > 1 ? 's' : ''} · ${ordersAtLoc[0].waiter.split(' ')[0]}`
                             : canViewPos
                             ? 'Tocar para abrir'

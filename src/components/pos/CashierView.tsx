@@ -24,17 +24,32 @@ import {
   summarizeTipsByMethod,
 } from '../../utils/tips';
 import { applyRecipeDeductionsForSale } from '../../utils/recipes';
+import { expandComboOrderItems, loadComboMap } from '../../utils/catalogExtras';
 import { sqlSyncSale, sqlSyncShift } from '../../lib/sqlApi';
 import {
   fsCloseAndPayOrder,
   fsCloseShift,
   fsOpenNewShift,
   fsRecordCashDrawerMovement,
+  fsSaveCashCut,
 } from '../../lib/firestoreSync';
 import { createInitialShift, formatMoney } from '../../storage';
 import { useDialogA11y } from '../../hooks/useDialogA11y';
+import {
+  appendCashCutRecord,
+  computeBlindCutSummary,
+  getAllowedRegistersForUser,
+  loadActiveCashRegisterId,
+  loadBlindCutEnabled,
+  loadCashRegisters,
+  loadUserRegisterAssignments,
+  recordSaleRegister,
+  saveActiveCashRegisterId,
+  saveBlindCutEnabled,
+} from '../../utils/expenses';
 import type {
   AuditLogEntry,
+  CashCutRecord,
   FullPosState,
   ItemStatus,
   Order,
@@ -104,9 +119,40 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
     const [tipPct, setTipPct] = useState<number | 'fixed'>(0);
     const [fixedTipInput, setFixedTipInput] = useState<string>('');
     const [physicalCashCount, setPhysicalCashCount] = useState<string>('');
+    const [physicalCardCount, setPhysicalCardCount] = useState<string>('');
+    const [physicalTransferCount, setPhysicalTransferCount] = useState<string>('');
     const [openingCashInput, setOpeningCashInput] = useState<string>('0');
     const [confirmUnservedPay, setConfirmUnservedPay] = useState<boolean>(false);
     const [showAllLoadedSales, setShowAllLoadedSales] = useState<boolean>(false);
+
+    // Fase 3: Múltiples cajas + Arqueo ciego
+    const isAdminUser = state.activeUser?.role === 'admin';
+    const [cashRegisters] = useState(() => loadCashRegisters());
+    const [registerAssignments] = useState(() => loadUserRegisterAssignments());
+    const allowedRegisters = useMemo(
+      () =>
+        getAllowedRegistersForUser(
+          state.activeUser?.id || '',
+          state.activeUser?.role || 'mesero',
+          cashRegisters,
+          registerAssignments
+        ),
+      [state.activeUser?.id, state.activeUser?.role, cashRegisters, registerAssignments]
+    );
+    const [activeRegisterId, setActiveRegisterId] = useState<string>(() => {
+      const saved = loadActiveCashRegisterId();
+      return saved || cashRegisters[0]?.id || 'caja-principal';
+    });
+    const effectiveRegisterId = useMemo(() => {
+      if (allowedRegisters.some((r) => r.id === activeRegisterId)) return activeRegisterId;
+      return allowedRegisters[0]?.id || 'caja-principal';
+    }, [allowedRegisters, activeRegisterId]);
+    const activeRegisterObj = useMemo(
+      () => allowedRegisters.find((r) => r.id === effectiveRegisterId) || allowedRegisters[0],
+      [allowedRegisters, effectiveRegisterId]
+    );
+    const [blindCutEnabled, setBlindCutEnabled] = useState<boolean>(() => loadBlindCutEnabled());
+    const [lastConfirmedCut, setLastConfirmedCut] = useState<CashCutRecord | null>(null);
 
     // Cash Drawer Movement Modal
     const [drawerModalType, setDrawerModalType] = useState<'deposito' | 'retiro' | null>(null);
@@ -206,8 +252,9 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
             )
           : undefined;
 
+      const expandedItemsForStock = expandComboOrderItems(workingOrder.items, loadComboMap());
       const recipePreview = applyRecipeDeductionsForSale({
-        items: workingOrder.items,
+        items: expandedItemsForStock,
         recipes: preparedState.recipes || [],
         inventory: preparedState.inventory || {},
         receipt: 'PREVIEW',
@@ -240,6 +287,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
         const latestAudit = nextState.audit[nextState.audit.length - 1];
 
         if (sale) {
+          recordSaleRegister(sale.id, effectiveRegisterId);
           void sqlSyncSale({ ...sale, changeGiven: change }, recipePreview.movements);
           void sqlSyncShift(nextState.shift);
         }
@@ -363,29 +411,69 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
         onNotify('Ingresa el monto del conteo físico de efectivo en caja.');
         return;
       }
-      const actualCents = Math.round(counted * 100);
-      const expected = state.shift.expectedCashCents;
-      const diff = actualCents - expected;
+      const cardCountedNum = physicalCardCount.trim() === '' ? 0 : Number(physicalCardCount);
+      const transferCountedNum =
+        physicalTransferCount.trim() === '' ? 0 : Number(physicalTransferCount);
+      if (
+        (blindCutEnabled && (physicalCardCount.trim() === '' || !Number.isFinite(cardCountedNum) || cardCountedNum < 0)) ||
+        (blindCutEnabled && (physicalTransferCount.trim() === '' || !Number.isFinite(transferCountedNum) || transferCountedNum < 0))
+      ) {
+        onNotify('En arqueo ciego ingresa el conteo de efectivo, tarjeta y transferencia.');
+        return;
+      }
 
+      const calc = computeBlindCutSummary({
+        expectedCashCents: state.shift.expectedCashCents,
+        expectedCardCents: state.shift.cardSalesCents,
+        expectedTransferCents: state.shift.transferSalesCents,
+        countedCashCents: Math.round(counted * 100),
+        countedCardCents: blindCutEnabled ? Math.round(cardCountedNum * 100) : state.shift.cardSalesCents,
+        countedTransferCents: blindCutEnabled
+          ? Math.round(transferCountedNum * 100)
+          : state.shift.transferSalesCents,
+      });
+
+      const closedAt = new Date().toISOString();
       const shift = {
         ...state.shift,
         isOpen: false,
-        closedAt: new Date().toISOString(),
-        actualCashCents: actualCents,
-        differenceCents: diff,
+        closedAt,
+        actualCashCents: calc.actualCashCents,
+        differenceCents: calc.differenceCents,
         closedByUser: state.activeUser.name,
       };
 
-      let detail = `Corte de turno completado. Esperado: ${formatMoney(expected)} · Conteo físico: ${formatMoney(actualCents)}`;
-      if (diff === 0) detail += ' (Caja cuadrada exacta)';
-      else if (diff > 0) detail += ` (Sobrante: +${formatMoney(diff)})`;
-      else detail += ` (Faltante: ${formatMoney(diff)})`;
+      const cutRecord: CashCutRecord = {
+        id: uid(),
+        closedAt,
+        closedByUser: state.activeUser.name,
+        cashRegisterId: effectiveRegisterId,
+        cashRegisterName: activeRegisterObj?.name || 'Caja Principal',
+        blindCut: blindCutEnabled,
+        expectedCashCents: calc.expectedCashCents,
+        actualCashCents: calc.actualCashCents,
+        differenceCents: calc.differenceCents,
+        expectedCardCents: calc.expectedCardCents,
+        countedCardCents: calc.countedCardCents,
+        cardDifferenceCents: calc.cardDifferenceCents,
+        expectedTransferCents: calc.expectedTransferCents,
+        countedTransferCents: calc.countedTransferCents,
+        transferDifferenceCents: calc.transferDifferenceCents,
+        totalDifferenceCents: calc.totalDifferenceCents,
+      };
+      appendCashCutRecord(cutRecord);
+      setLastConfirmedCut(cutRecord);
+
+      let detail = `${blindCutEnabled ? 'Arqueo ciego' : 'Corte Z'} · ${activeRegisterObj?.name || 'Caja Principal'} · Efectivo esperado: ${formatMoney(calc.expectedCashCents)} · Contado: ${formatMoney(calc.actualCashCents)}`;
+      if (calc.differenceCents === 0) detail += ' (Cuadre exacto)';
+      else if (calc.differenceCents > 0) detail += ` (Sobrante: +${formatMoney(calc.differenceCents)})`;
+      else detail += ` (Faltante: ${formatMoney(calc.differenceCents)})`;
 
       const auditEntry: AuditLogEntry = {
         id: uid(),
-        at: new Date().toISOString(),
+        at: closedAt,
         user: state.activeUser.name,
-        action: 'Corte de caja Z',
+        action: blindCutEnabled ? 'Corte de caja Z (Arqueo ciego)' : 'Corte de caja Z',
         detail,
       };
 
@@ -400,9 +488,12 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
         void fsCloseShift(shift, firebaseUser, authorizedEmails, auditEntry).catch((err) => {
           onNotify(`Error cerrando turno en Firestore: ${formatCashierError(err)}`);
         });
+        void fsSaveCashCut(cutRecord, firebaseUser, authorizedEmails).catch(() => {
+          // Backup remains intact in localStorage
+        });
       }
 
-      onNotify(`Corte de turno completado: ${detail}`);
+      onNotify(`Corte registrado: ${detail}`);
     };
 
     const handleOpenNewShift = () => {
@@ -430,6 +521,9 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
         audit: [...prev.audit, auditEntry],
       }));
       setPhysicalCashCount('');
+      setPhysicalCardCount('');
+      setPhysicalTransferCount('');
+      setLastConfirmedCut(null);
       setOpeningCashInput('0');
       if (firebaseUser) {
         void fsOpenNewShift(newShift, firebaseUser, authorizedEmails, auditEntry).catch((err) => {
@@ -847,57 +941,103 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
         {/* Cash Shift Summary & Cut (Corte de Turno) */}
         <div className="lg:col-span-6 space-y-6">
           <div className="p-6 surface-card space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
-                Arqueo y Corte de Caja
-              </h3>
-              <span className="text-xs text-label-secondary tabular-nums">
-                Turno iniciado:{' '}
-                {new Date(state.shift.openedAt).toLocaleTimeString('es-MX', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-white/10">
+              <div>
+                <h3 className="font-serif font-bold text-lg text-white tracking-[-0.02em] text-balance">
+                  Arqueo y Corte de Caja
+                </h3>
+                <span className="text-xs text-label-secondary tabular-nums">
+                  Turno iniciado:{' '}
+                  {new Date(state.shift.openedAt).toLocaleTimeString('es-MX', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Caja activa"
+                  value={effectiveRegisterId}
+                  onChange={(e) => {
+                    setActiveRegisterId(e.target.value);
+                    saveActiveCashRegisterId(e.target.value);
+                  }}
+                  className="min-h-[38px] px-2.5 rounded-inner bg-surface-bg border border-separator text-xs text-white"
+                >
+                  {allowedRegisters.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+                {isAdminUser && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !blindCutEnabled;
+                      setBlindCutEnabled(next);
+                      saveBlindCutEnabled(next);
+                    }}
+                    className={`min-h-[38px] px-2.5 rounded-inner border text-xs font-semibold transition-colors ${
+                      blindCutEnabled
+                        ? 'bg-accent/15 border-accent/40 text-accent-bright'
+                        : 'bg-surface-bg border-separator text-label-secondary'
+                    }`}
+                  >
+                    {blindCutEnabled ? 'Arqueo ciego: Sí' : 'Arqueo ciego: No'}
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs tabular-nums">
-              <div className="p-3 bg-surface-elevated-2 rounded-xl border border-separator-strong">
-                <div className="text-label-tertiary">Fondo Inicial</div>
-                <div className="text-base font-mono font-bold text-white mt-1">
-                  {formatMoney(state.shift.initialCashCents)}
+            {blindCutEnabled && state.shift.isOpen && !isAdminUser ? (
+              <div className="p-4 rounded-inner bg-surface-elevated-2 border border-accent/35 text-xs text-label-secondary space-y-1">
+                <p className="font-bold text-accent-bright">Arqueo ciego activo</p>
+                <p>
+                  Los montos esperados de efectivo, tarjeta y transferencia se mostrarán únicamente
+                  después de capturar tu conteo físico y confirmar el corte.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs tabular-nums">
+                <div className="p-3 bg-surface-elevated-2 rounded-xl border border-separator-strong">
+                  <div className="text-label-tertiary">Fondo Inicial</div>
+                  <div className="text-base font-mono font-bold text-white mt-1">
+                    {formatMoney(state.shift.initialCashCents)}
+                  </div>
+                </div>
+                <div className="p-3 bg-surface-elevated-2 rounded-xl border border-separator-strong">
+                  <div className="text-label-tertiary">Ventas Efectivo</div>
+                  <div className="text-base font-mono font-bold text-success mt-1">
+                    {formatMoney(state.shift.cashSalesCents)}
+                  </div>
+                </div>
+                <div className="p-3 bg-surface-elevated-2 rounded-xl border border-separator-strong">
+                  <div className="text-label-tertiary">Ventas Tarjeta</div>
+                  <div className="text-base font-mono font-bold text-accent-bright mt-1">
+                    {formatMoney(state.shift.cardSalesCents)}
+                  </div>
+                </div>
+                <div className="p-3 bg-surface-elevated-2 rounded-xl border border-separator-strong">
+                  <div className="text-label-tertiary">Depósitos (+)</div>
+                  <div className="text-base font-mono font-bold text-success mt-1">
+                    +{formatMoney(state.shift.depositosCents || 0)}
+                  </div>
+                </div>
+                <div className="p-3 bg-surface-elevated-2 rounded-xl border border-separator-strong">
+                  <div className="text-label-tertiary">Retiros (-)</div>
+                  <div className="text-base font-mono font-bold text-danger mt-1">
+                    -{formatMoney(state.shift.retirosCents || 0)}
+                  </div>
+                </div>
+                <div className="p-3 bg-surface-elevated-2 rounded-xl border border-accent/40">
+                  <div className="text-accent-bright font-semibold">Esperado en Cajón</div>
+                  <div className="text-base font-mono font-bold text-accent-bright mt-1">
+                    {formatMoney(state.shift.expectedCashCents)}
+                  </div>
                 </div>
               </div>
-              <div className="p-3 bg-surface-elevated-2 rounded-xl border border-separator-strong">
-                <div className="text-label-tertiary">Ventas Efectivo</div>
-                <div className="text-base font-mono font-bold text-success mt-1">
-                  {formatMoney(state.shift.cashSalesCents)}
-                </div>
-              </div>
-              <div className="p-3 bg-surface-elevated-2 rounded-xl border border-separator-strong">
-                <div className="text-label-tertiary">Ventas Tarjeta</div>
-                <div className="text-base font-mono font-bold text-accent-bright mt-1">
-                  {formatMoney(state.shift.cardSalesCents)}
-                </div>
-              </div>
-              <div className="p-3 bg-surface-elevated-2 rounded-xl border border-separator-strong">
-                <div className="text-label-tertiary">Depósitos (+)</div>
-                <div className="text-base font-mono font-bold text-success mt-1">
-                  +{formatMoney(state.shift.depositosCents || 0)}
-                </div>
-              </div>
-              <div className="p-3 bg-surface-elevated-2 rounded-xl border border-separator-strong">
-                <div className="text-label-tertiary">Retiros (-)</div>
-                <div className="text-base font-mono font-bold text-danger mt-1">
-                  -{formatMoney(state.shift.retirosCents || 0)}
-                </div>
-              </div>
-              <div className="p-3 bg-surface-elevated-2 rounded-xl border border-accent/40">
-                <div className="text-accent-bright font-semibold">Esperado en Cajón</div>
-                <div className="text-base font-mono font-bold text-accent-bright mt-1">
-                  {formatMoney(state.shift.expectedCashCents)}
-                </div>
-              </div>
-            </div>
+            )}
 
             {/* Shift Tips Breakdown & Per-Waiter Summary */}
             {(shiftTipsSummary.totalCents > 0 || shiftTipsByWaiter.length > 0) && (
@@ -976,30 +1116,66 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
             {/* Physical count input / Open New Shift with real cash fund */}
             <div className="p-4 bg-surface-elevated-2 rounded-xl border border-separator-strong space-y-3 text-xs">
               {state.shift.isOpen ? (
-                <>
-                  <label htmlFor="cashier-physical-count" className="block text-label-secondary font-semibold">
-                    Conteo Físico de Dinero en Cajón ($ MXN)
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      id="cashier-physical-count"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="0.00"
-                      value={physicalCashCount}
-                      onChange={(e) => setPhysicalCashCount(e.target.value)}
-                      className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-surface-elevated border border-separator-strong text-white font-mono tabular-nums"
-                    />
-                    <button
-                      type="button"
-                      onClick={handlePerformCashCut}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-accent text-black font-bold hover:bg-accent-bright transition-colors"
-                    >
-                      Hacer Corte Z
-                    </button>
+                <div className="space-y-3">
+                  <div className={`grid grid-cols-1 ${blindCutEnabled ? 'sm:grid-cols-3' : ''} gap-2.5`}>
+                    <div className="space-y-1">
+                      <label htmlFor="cashier-physical-count" className="block text-label-secondary font-semibold">
+                        Efectivo contado ($ MXN)
+                      </label>
+                      <input
+                        id="cashier-physical-count"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0.00"
+                        value={physicalCashCount}
+                        onChange={(e) => setPhysicalCashCount(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-surface-elevated border border-separator-strong text-white font-mono tabular-nums"
+                      />
+                    </div>
+                    {blindCutEnabled && (
+                      <>
+                        <div className="space-y-1">
+                          <label htmlFor="cashier-card-count" className="block text-label-secondary font-semibold">
+                            Tarjeta vouchers ($ MXN)
+                          </label>
+                          <input
+                            id="cashier-card-count"
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            placeholder="0.00"
+                            value={physicalCardCount}
+                            onChange={(e) => setPhysicalCardCount(e.target.value)}
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-surface-elevated border border-separator-strong text-white font-mono tabular-nums"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label htmlFor="cashier-transfer-count" className="block text-label-secondary font-semibold">
+                            Transferencias ($ MXN)
+                          </label>
+                          <input
+                            id="cashier-transfer-count"
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            placeholder="0.00"
+                            value={physicalTransferCount}
+                            onChange={(e) => setPhysicalTransferCount(e.target.value)}
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-surface-elevated border border-separator-strong text-white font-mono tabular-nums"
+                          />
+                        </div>
+                      </>
+                    )}
                   </div>
-                </>
+                  <button
+                    type="button"
+                    onClick={handlePerformCashCut}
+                    className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-accent text-black font-bold hover:bg-accent-bright transition-colors"
+                  >
+                    {blindCutEnabled ? 'Confirmar Corte Ciego' : 'Hacer Corte Z'}
+                  </button>
+                </div>
               ) : (
                 <>
                   <label htmlFor="cashier-opening-cash" className="block text-accent-bright font-semibold">
@@ -1026,7 +1202,38 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                   </div>
                 </>
               )}
-              {state.shift.closedAt && (
+              {lastConfirmedCut && (
+                <div className="p-3 rounded-inner bg-surface-bg border border-separator space-y-1.5 text-xs tabular-nums">
+                  <div className="font-bold text-white">
+                    Resultado confirmado · {lastConfirmedCut.cashRegisterName}
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-label-tertiary">Efectivo (Contado vs Esperado)</span>
+                    <span className={lastConfirmedCut.differenceCents === 0 ? 'text-success font-bold' : lastConfirmedCut.differenceCents > 0 ? 'text-warning font-bold' : 'text-danger font-bold'}>
+                      {formatMoney(lastConfirmedCut.differenceCents)} (
+                      {lastConfirmedCut.differenceCents === 0
+                        ? 'Exacto'
+                        : lastConfirmedCut.differenceCents > 0
+                        ? 'Sobrante'
+                        : 'Faltante'}
+                      )
+                    </span>
+                  </div>
+                  {lastConfirmedCut.blindCut && (
+                    <>
+                      <div className="flex justify-between">
+                        <span className="text-label-tertiary">Tarjeta (dif.)</span>
+                        <span className="font-mono text-white">{formatMoney(lastConfirmedCut.cardDifferenceCents || 0)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-label-tertiary">Transferencia (dif.)</span>
+                        <span className="font-mono text-white">{formatMoney(lastConfirmedCut.transferDifferenceCents || 0)}</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+              {state.shift.closedAt && !lastConfirmedCut && (
                 <div className="text-xs pt-1">
                   <span className="text-label-tertiary">Último corte registrado: </span>
                   <span className="font-bold text-white tabular-nums">
@@ -1212,7 +1419,7 @@ export const CashierView: React.FC<CashierViewProps> = React.memo(
                       className={`min-h-[44px] px-5 py-2 rounded-2xl font-bold transition-colors ${
                         drawerModalType === 'deposito'
                           ? 'bg-success hover:bg-success text-label-inverse'
-                          : 'bg-danger hover:bg-[#c94545] text-white'
+                          : 'bg-danger hover:bg-danger/90 text-white'
                       }`}
                     >
                       Registrar {drawerModalType === 'deposito' ? 'Ingreso' : 'Retiro'}

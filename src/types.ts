@@ -50,6 +50,12 @@ export interface Order {
   status: OrderStatus;
   paid: boolean;
   digitalMenuOrderId?: string;
+  cashRegisterId?: string;
+  tags?: string[];
+  dinerLabel?: string;
+  customerId?: string;
+  customerName?: string;
+  customerDiscountPct?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -74,6 +80,12 @@ export interface Sale {
   tipCents?: number;
   tipMethod?: TipMethod;
   recipeCostCents?: number;
+  cashRegisterId?: string;
+  tags?: string[];
+  dinerLabel?: string;
+  customerId?: string;
+  customerName?: string;
+  customerDiscountPct?: number;
 }
 
 export interface AuditLogEntry {
@@ -105,6 +117,68 @@ export interface CashShift {
   tipsCardCents?: number;
   tipsTransferCents?: number;
   totalTipsCents?: number;
+  cashRegisterId?: string;
+  blindCut?: boolean;
+  countedCardCents?: number;
+  countedTransferCents?: number;
+  cardDifferenceCents?: number;
+  transferDifferenceCents?: number;
+}
+
+export interface CashRegister {
+  id: string;
+  name: string;
+  area?: string;
+  isActive: boolean;
+  isDefault?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CashCutRecord {
+  id: string;
+  closedAt: string;
+  closedByUser: string;
+  cashRegisterId?: string;
+  cashRegisterName?: string;
+  blindCut: boolean;
+  expectedCashCents: number;
+  actualCashCents: number;
+  differenceCents: number;
+  expectedCardCents: number;
+  countedCardCents?: number;
+  cardDifferenceCents?: number;
+  expectedTransferCents: number;
+  countedTransferCents?: number;
+  transferDifferenceCents?: number;
+  totalDifferenceCents: number;
+  updatedAt?: string;
+}
+
+export type ExpenseCategory =
+  | 'Insumos'
+  | 'Renta'
+  | 'Servicios'
+  | 'Nómina'
+  | 'Mantenimiento'
+  | 'Otros';
+
+export interface ExpenseRecord {
+  id: string;
+  title: string;
+  category: ExpenseCategory;
+  amountCents: number;
+  dueDate: string; // YYYY-MM-DD
+  status: 'pagado' | 'pendiente';
+  paidAt?: string;
+  notes?: string;
+  inventoryClave?: number;
+  inventoryQty?: number;
+  updateCostAndStock?: boolean;
+  cashRegisterId?: string;
+  createdAt: string;
+  updatedAt?: string;
+  createdBy: string;
 }
 
 export interface RecipeIngredient {
@@ -219,6 +293,7 @@ export interface PosUser {
   mustChangePin?: boolean;
   area: string;
   email?: string;
+  allowedCashRegisterIds?: string[];
 }
 
 export type DeviceStation = 'todos' | 'comandero' | 'caja' | 'cocina' | 'barra';
@@ -252,6 +327,7 @@ export interface RestaurantConfig {
   receiptFooter?: string;
   suggestedTipPct?: number;
   autoLockMinutes?: number;
+  strictStockLock?: boolean;
 }
 
 export interface ModifierScope {
@@ -302,6 +378,23 @@ export interface SoftProduct {
   sectionId?: string;
   modifierScope?: ModifierScope;
   modifierGroups?: ProductModifierGroup[];
+  isFavorite?: boolean;
+  isCombo?: boolean;
+  comboItems?: ComboComponent[];
+}
+
+export interface ComboComponent {
+  productKey: string;
+  qty: number;
+}
+
+export interface PriceList {
+  id: string;
+  name: string;
+  isDefault?: boolean;
+  discountPct?: number;
+  pricesByProductKey: Record<string, number>;
+  updatedAt?: string;
 }
 
 export interface TimeClockRecord {

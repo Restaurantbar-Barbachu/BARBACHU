@@ -21,6 +21,11 @@ import {
 } from 'lucide-react';
 import { locationLabel, nextItemStatus } from '../../core';
 import { playKdsOverdueAlertSound } from '../../lib/pushNotifications';
+import {
+  loadKdsNewOrderSoundPref,
+  playKdsNewOrderChime,
+  saveKdsNewOrderSoundPref,
+} from '../../utils/customers';
 import { formatMoney } from '../../storage';
 import type { ItemStatus, Order, OrderStatus } from '../../types';
 import {
@@ -97,7 +102,13 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
     const [nowMs, setNowMs] = useState<number>(() => Date.now());
     const [showPrepSummary, setShowPrepSummary] = useState<boolean>(true);
     const [onlyOverdue, setOnlyOverdue] = useState<boolean>(false);
+    const [localChimeEnabled, setLocalChimeEnabled] = useState<boolean>(() =>
+      loadKdsNewOrderSoundPref()
+    );
     const announcedOverdueIdsRef = useRef<Set<string>>(new Set());
+    const seenOrderIdsRef = useRef<Set<string>>(new Set());
+    const hasSeededSeenOrdersRef = useRef<boolean>(false);
+    const effectiveSoundEnabled = Boolean(soundEnabled && localChimeEnabled);
 
     useEffect(() => {
       const id = window.setInterval(() => {
@@ -143,10 +154,32 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
           prevSet.delete(existingId);
         }
       }
-      if (hasNewOverdue && soundEnabled) {
+      if (hasNewOverdue && effectiveSoundEnabled) {
         playKdsOverdueAlertSound();
       }
-    }, [slaSummary.overdueOrderIds, overdueIdSet, soundEnabled]);
+    }, [slaSummary.overdueOrderIds, overdueIdSet, effectiveSoundEnabled]);
+
+    // Web Audio API synthesized chime when a brand-new pending order arrives in KDS
+    useEffect(() => {
+      const seen = seenOrderIdsRef.current;
+      if (!hasSeededSeenOrdersRef.current) {
+        for (const o of openOrders) seen.add(o.id);
+        hasSeededSeenOrdersRef.current = true;
+        return;
+      }
+      let hasNewIncoming = false;
+      for (const o of openOrders) {
+        if (!seen.has(o.id)) {
+          seen.add(o.id);
+          if (o.status === 'sent' || o.status === 'preparing') {
+            hasNewIncoming = true;
+          }
+        }
+      }
+      if (hasNewIncoming && effectiveSoundEnabled) {
+        playKdsNewOrderChime();
+      }
+    }, [openOrders, effectiveSoundEnabled]);
 
     const {
       sent: rawSentOrders,
@@ -217,7 +250,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                       ? 'bg-danger/25 text-danger border-danger/70'
                       : sla.severity === 'warning'
                       ? 'bg-accent/20 text-accent-bright border-accent/50'
-                      : 'bg-white/[0.06] text-[#d5dbe6] border-white/10'
+                      : 'bg-white/[0.06] text-white/85 border-white/10'
                   }`}
                   title={`Cronómetro en vivo · Meta SLA ${sla.dominantStation}: ${sla.targetMinutes} min`}
                 >
@@ -330,36 +363,46 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {onToggleSound && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={onToggleSound}
-                  aria-pressed={soundEnabled}
-                  aria-label={
-                    soundEnabled ? 'Silenciar alertas sonoras KDS' : 'Activar alertas sonoras KDS'
-                  }
-                  className={`min-h-[44px] px-3.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 active:scale-[0.98] transition-[background-color,transform] ${
-                    soundEnabled
-                      ? 'bg-accent/18 border-accent/60 text-accent-bright hover:bg-accent/28'
-                      : 'bg-white/[0.04] border-white/15 text-[rgba(240,230,211,0.72)] hover:text-white'
-                  }`}
-                >
-                  {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-                  <span>{soundEnabled ? 'Audio KDS' : 'Silencio'}</span>
-                </button>
-                {onTestSound && (
-                  <button
-                    type="button"
-                    onClick={onTestSound}
-                    aria-label="Probar tono de alerta KDS"
-                    className="min-h-[44px] px-3.5 py-1.5 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] text-xs font-semibold text-white active:scale-[0.98] transition-[background-color,transform]"
-                  >
-                    Probar
-                  </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !localChimeEnabled;
+                  setLocalChimeEnabled(next);
+                  saveKdsNewOrderSoundPref(next);
+                  if (onToggleSound && next !== soundEnabled) onToggleSound();
+                }}
+                aria-pressed={effectiveSoundEnabled}
+                aria-label={
+                  effectiveSoundEnabled
+                    ? 'Silenciar alertas sonoras KDS'
+                    : 'Activar alertas sonoras KDS'
+                }
+                className={`min-h-[44px] px-3.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 active:scale-[0.98] transition-[background-color,transform] ${
+                  effectiveSoundEnabled
+                    ? 'bg-accent/18 border-accent/60 text-accent-bright hover:bg-accent/28'
+                    : 'bg-white/[0.04] border-white/15 text-[rgba(240,230,211,0.72)] hover:text-white'
+                }`}
+              >
+                {effectiveSoundEnabled ? (
+                  <Volume2 className="w-4 h-4" />
+                ) : (
+                  <VolumeX className="w-4 h-4" />
                 )}
-              </div>
-            )}
+                <span>{effectiveSoundEnabled ? 'Audio KDS' : 'Silencio'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playKdsNewOrderChime();
+                  onTestSound?.();
+                }}
+                aria-label="Probar tono de alerta KDS"
+                className="min-h-[44px] px-3.5 py-1.5 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] text-xs font-semibold text-white active:scale-[0.98] transition-[background-color,transform]"
+              >
+                Probar
+              </button>
+            </div>
 
             <div className="flex gap-1 text-xs p-1 rounded-2xl bg-white/[0.04] border border-white/10">
               {(
@@ -497,7 +540,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
               <button
                 type="button"
                 onClick={() => setOnlyOverdue(true)}
-                className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-danger hover:bg-[#c94141] text-white font-bold text-xs whitespace-nowrap shrink-0 active:scale-[0.98] transition-[background-color,transform]"
+                className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-danger hover:bg-danger/90 text-white font-bold text-xs whitespace-nowrap shrink-0 active:scale-[0.98] transition-[background-color,transform]"
               >
                 Filtrar excedidas
               </button>

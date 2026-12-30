@@ -427,3 +427,72 @@ for (const [name, start, end] of c1CreateBlocks) {
     `${name} create must require isAuthorizedCaller() so outsiders cannot inject documents (C1)`
   );
 }
+
+// ---------------------------------------------------------------------------
+// Phases 3–5 Multi-Device Collections Security Assertions
+// ---------------------------------------------------------------------------
+const cashRegistersBlock = collectionBlock('match /cashRegisters/{registerId}', 'match /cashCuts/{cutId}');
+assert.ok(
+  cashRegistersBlock.includes('isAdmin()') &&
+    cashRegistersBlock.includes('isAuthorizedCaller()') &&
+    !cashRegistersBlock.includes("hasPosRole(['admin', 'caja'])"),
+  'cashRegisters writes must be admin-only'
+);
+
+const cashCutsBlock = collectionBlock('match /cashCuts/{cutId}', 'match /expenses/{expenseId}');
+assert.ok(
+  cashCutsBlock.includes("allow get: if isValidId(cutId) && canGetWorkspaceDoc() && hasPosAccess() && hasPosRole(['admin', 'caja']);") &&
+    cashCutsBlock.includes("allow list: if isAdmin() || (canListWorkspaceDoc() && hasPosAccess() && hasPosRole(['admin', 'caja']));") &&
+    cashCutsBlock.includes('isAuthorizedCaller()'),
+  'cashCuts read (get & list) must be restricted to admin and caja only (no mesero/cocina access)'
+);
+
+const expensesBlock = collectionBlock('match /expenses/{expenseId}', 'match /priceLists/{listId}');
+assert.ok(
+  expensesBlock.includes('isAdmin()') &&
+    expensesBlock.includes('isAuthorizedCaller()') &&
+    !expensesBlock.includes("hasPosRole(['admin', 'caja'])"),
+  'expenses writes must be admin-only'
+);
+
+const priceListsBlock = collectionBlock('match /priceLists/{listId}', 'match /customers/{customerId}');
+assert.ok(
+  priceListsBlock.includes('isAdmin()') &&
+    priceListsBlock.includes('isAuthorizedCaller()') &&
+    rulesText.includes('data.pricesByProductKey.size() <= 300'),
+  'priceLists writes must be admin-only and cap pricesByProductKey at 300 entries'
+);
+
+const customersBlock = collectionBlock('match /customers/{customerId}');
+assert.ok(
+  customersBlock.includes('isAuthorizedCaller()') &&
+    customersBlock.includes("hasPosRole(['admin', 'caja'])") &&
+    customersBlock.includes("allow delete: if isValidId(customerId) && isAdmin();"),
+  'customers create/update must allow admin+caja, delete admin-only'
+);
+
+const ledgerBlock = collectionBlock('match /ledger/{entryId}');
+assert.ok(
+  ledgerBlock.includes('isAuthorizedCaller()') &&
+    ledgerBlock.includes('incoming().at == request.time') &&
+    ledgerBlock.includes('customerBalanceMatchesLedger(customerId, incoming())') &&
+    ledgerBlock.includes('allow update, delete: if false;'),
+  'customers/{customerId}/ledger must be append-only with exact balance delta validation and server timestamp'
+);
+
+assert.ok(
+  rulesText.includes("entry.type == 'cargo'") &&
+    rulesText.includes("get(/databases/$(database)/documents/customers/$(customerId)).data.balanceCents + entry.amountCents") &&
+    rulesText.includes("entry.type == 'abono'") &&
+    rulesText.includes("entry.amountCents <= get(/databases/$(database)/documents/customers/$(customerId)).data.balanceCents") &&
+    rulesText.includes("get(/databases/$(database)/documents/customers/$(customerId)).data.balanceCents - entry.amountCents"),
+  'customerBalanceMatchesLedger must enforce exact cargo (+amount) and abono (-amount, <= prevBal) deltas'
+);
+
+// Backward compatibility: new optional fields must appear in hasOnly without breaking legacy docs
+assert.ok(rulesText.includes("'strictStockLock'"), 'pos_config must allow optional strictStockLock');
+assert.ok(rulesText.includes("'isFavorite'") && rulesText.includes("'isCombo'") && rulesText.includes("'comboItems'"), 'products must allow optional favorite/combo fields');
+assert.ok(rulesText.includes("'allowedCashRegisterIds'") && staffUsersBlock.includes("'allowedCashRegisterIds'"), 'staff_users must allow optional allowedCashRegisterIds including admin update');
+assert.ok(rulesText.includes("'blindCut'") && rulesText.includes("'countedCardCents'") && rulesText.includes("'countedTransferCents'"), 'shifts must allow optional blind-cut fields');
+assert.ok(rulesText.includes("'tags'") && rulesText.includes("'dinerLabel'") && rulesText.includes("'customerId'") && rulesText.includes("'customerDiscountPct'"), 'orders and sales must allow optional tags/diner/customer fields');
+

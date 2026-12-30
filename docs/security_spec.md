@@ -27,3 +27,10 @@
 10. **Audit Log Tampering / Deletion**: Admin or staff attempts `update` or `delete` on `/audit_logs/aud1` -> Denied (`allow update, delete: if false;`).
 11. **Oversized Array / Note Denial-of-Wallet**: Client submits an order with 500 items or 100KB note -> Denied (`items.size() <= 100` and `note.size() <= 300` fail).
 12. **Client-Delegated List Scraping**: Unauthorized user outside `authorizedEmails` attempts `list /orders` -> Denied (`canListWorkspaceDoc()` blocks unauthorized queries).
+
+## 3. Phases 3–5 Multi-Device Collections & Hardening
+1. **`cashRegisters`, `expenses`, `priceLists`**: Readable only by verified workspace staff with `acceso-pos`; writable (`create`/`update`/`delete`) **exclusively by `isAdmin()`**. `priceLists.pricesByProductKey` is bounded to `<= 300` entries.
+2. **`cashCuts` Privacy**: Restricted **`get` and `list` to `admin` and `caja` only** (`hasPosRole(['admin', 'caja'])`); `mesero` and `cocina` cannot inspect cash shift cuts or discrepancies. `create` allowed for `admin` and `caja`; `update`/`delete` restricted to `admin`. Difference fields (`differenceCents`, `cardDifferenceCents`, `transferDifferenceCents`) are validated against expected vs counted values.
+3. **`customers` & `customers/{customerId}/ledger` Exact-Delta Atomicity**: `customers` readable by workspace staff with `acceso-pos`, `create`/`update` by `admin` and `caja`, `delete` by `admin`. `ledger` is strictly **append-only** (`update`/`delete: if false;`) and enforces via `customerBalanceMatchesLedger()` that `getAfter(customer).balanceCents` equals `balanceAfterCents` AND matches the exact delta of `prevBal + amountCents` (for `cargo`) or `prevBal - amountCents` (for `abono`, requiring `amountCents <= prevBal`), with `at == request.time`.
+4. **Backward Compatibility**: All new fields on `pos_config/main`, `products`, `staff_users`, `orders`, `sales`, and `shifts` are strictly optional in `hasOnly([...])` and excluded from `hasAll([...])`, preserving full compatibility with legacy documents.
+

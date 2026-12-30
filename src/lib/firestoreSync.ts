@@ -222,6 +222,24 @@ function buildOrderPayload(
   if (order.digitalMenuOrderId && order.digitalMenuOrderId.trim()) {
     payload.digitalMenuOrderId = sanitizeFirestoreId(order.digitalMenuOrderId, 'dmo').slice(0, 128);
   }
+  if (order.cashRegisterId && order.cashRegisterId.trim()) {
+    payload.cashRegisterId = sanitizeFirestoreId(order.cashRegisterId, 'caja');
+  }
+  if (Array.isArray(order.tags) && order.tags.length > 0) {
+    payload.tags = order.tags.map((t) => boundStr(t, 40)).filter(Boolean).slice(0, 10);
+  }
+  if (order.dinerLabel && order.dinerLabel.trim()) {
+    payload.dinerLabel = boundStr(order.dinerLabel, 60);
+  }
+  if (order.customerId && order.customerId.trim()) {
+    payload.customerId = sanitizeFirestoreId(order.customerId, 'cust');
+  }
+  if (order.customerName && order.customerName.trim()) {
+    payload.customerName = boundStr(order.customerName, 120);
+  }
+  if (typeof order.customerDiscountPct === 'number' && Number.isFinite(order.customerDiscountPct)) {
+    payload.customerDiscountPct = Math.min(50, Math.max(0, order.customerDiscountPct));
+  }
   if (isNew) {
     payload.createdAt = serverTimestamp();
   }
@@ -316,6 +334,22 @@ function buildProductPayload(prod: SoftProduct, ownerUid: string): Record<string
       };
     }
   }
+  if (prod.isFavorite === true) {
+    payload.isFavorite = true;
+  }
+  if (prod.isCombo === true) {
+    payload.isCombo = true;
+  }
+  if (Array.isArray(prod.comboItems) && prod.comboItems.length > 0) {
+    const cleanCombo = prod.comboItems
+      .filter((c) => c && typeof c.productKey === 'string' && c.productKey.trim() && Number(c.qty) > 0)
+      .slice(0, 20)
+      .map((c) => ({
+        productKey: sanitizeFirestoreId(c.productKey, 'prod').slice(0, 64),
+        qty: Math.min(50, Math.max(0.01, Number(c.qty))),
+      }));
+    if (cleanCombo.length > 0) payload.comboItems = cleanCombo;
+  }
   return payload;
 }
 
@@ -350,6 +384,18 @@ function mapProductDoc(d: QueryDocumentSnapshot<DocumentData>): SoftProduct {
     ...(typeof x.sectionId === 'string' && x.sectionId.trim() ? { sectionId: x.sectionId.trim() } : {}),
     ...(modifierGroups.length > 0 ? { modifierGroups } : {}),
     ...(parsedScope && parsedScope.mode === 'specific' ? { modifierScope: parsedScope } : {}),
+    ...(x.isFavorite === true ? { isFavorite: true } : {}),
+    ...(x.isCombo === true ? { isCombo: true } : {}),
+    ...(Array.isArray(x.comboItems) && x.comboItems.length > 0
+      ? {
+          comboItems: x.comboItems
+            .filter((c: { productKey?: unknown; qty?: unknown }) => c && typeof c.productKey === 'string' && Number(c.qty) > 0)
+            .map((c: { productKey: string; qty: number }) => ({
+              productKey: String(c.productKey),
+              qty: Number(c.qty),
+            })),
+        }
+      : {}),
   };
 }
 
@@ -386,6 +432,12 @@ function mapOrderDoc(d: QueryDocumentSnapshot<DocumentData>): Order {
     ...(typeof x.digitalMenuOrderId === 'string' && x.digitalMenuOrderId
       ? { digitalMenuOrderId: x.digitalMenuOrderId }
       : {}),
+    ...(typeof x.cashRegisterId === 'string' && x.cashRegisterId ? { cashRegisterId: x.cashRegisterId } : {}),
+    ...(Array.isArray(x.tags) && x.tags.length > 0 ? { tags: x.tags.map(String) } : {}),
+    ...(typeof x.dinerLabel === 'string' && x.dinerLabel ? { dinerLabel: x.dinerLabel } : {}),
+    ...(typeof x.customerId === 'string' && x.customerId ? { customerId: x.customerId } : {}),
+    ...(typeof x.customerName === 'string' && x.customerName ? { customerName: x.customerName } : {}),
+    ...(typeof x.customerDiscountPct === 'number' ? { customerDiscountPct: x.customerDiscountPct } : {}),
     createdAt: tsToIso(x.createdAt),
     updatedAt: tsToIso(x.updatedAt),
   };
@@ -420,6 +472,12 @@ function mapSaleDoc(d: QueryDocumentSnapshot<DocumentData>): Sale {
     amountCash: typeof x.amountCash === 'number' ? x.amountCash : undefined,
     amountCard: typeof x.amountCard === 'number' ? x.amountCard : undefined,
     changeGiven: typeof x.changeGiven === 'number' ? x.changeGiven : undefined,
+    ...(typeof x.cashRegisterId === 'string' && x.cashRegisterId ? { cashRegisterId: x.cashRegisterId } : {}),
+    ...(Array.isArray(x.tags) && x.tags.length > 0 ? { tags: x.tags.map(String) } : {}),
+    ...(typeof x.dinerLabel === 'string' && x.dinerLabel ? { dinerLabel: x.dinerLabel } : {}),
+    ...(typeof x.customerId === 'string' && x.customerId ? { customerId: x.customerId } : {}),
+    ...(typeof x.customerName === 'string' && x.customerName ? { customerName: x.customerName } : {}),
+    ...(typeof x.customerDiscountPct === 'number' ? { customerDiscountPct: x.customerDiscountPct } : {}),
   };
 }
 
@@ -441,6 +499,12 @@ function mapShiftDoc(d: QueryDocumentSnapshot<DocumentData>): CashShift {
     actualCashCents: typeof x.actualCashCents === 'number' ? x.actualCashCents : undefined,
     differenceCents: typeof x.differenceCents === 'number' ? x.differenceCents : undefined,
     closedByUser: x.closedByUser ? String(x.closedByUser) : undefined,
+    ...(typeof x.cashRegisterId === 'string' && x.cashRegisterId ? { cashRegisterId: x.cashRegisterId } : {}),
+    ...(typeof x.blindCut === 'boolean' ? { blindCut: x.blindCut } : {}),
+    ...(typeof x.countedCardCents === 'number' ? { countedCardCents: x.countedCardCents } : {}),
+    ...(typeof x.countedTransferCents === 'number' ? { countedTransferCents: x.countedTransferCents } : {}),
+    ...(typeof x.cardDifferenceCents === 'number' ? { cardDifferenceCents: x.cardDifferenceCents } : {}),
+    ...(typeof x.transferDifferenceCents === 'number' ? { transferDifferenceCents: x.transferDifferenceCents } : {}),
   };
 }
 
@@ -1007,6 +1071,7 @@ export function subscribePosWorkspace(
             receiptFooter: typeof d.receiptFooter === 'string' ? d.receiptFooter : DEFAULT_CONFIG.receiptFooter,
             suggestedTipPct: typeof d.suggestedTipPct === 'number' ? d.suggestedTipPct : DEFAULT_CONFIG.suggestedTipPct,
             autoLockMinutes: typeof d.autoLockMinutes === 'number' ? d.autoLockMinutes : 0,
+            ...(typeof d.strictStockLock === 'boolean' ? { strictStockLock: d.strictStockLock } : {}),
           },
           nextOrderNumber: Number(d.nextOrderNumber) || 1,
           nextReceiptNumber: Number(d.nextReceiptNumber) || 1,
@@ -1271,6 +1336,9 @@ export function subscribePosWorkspace(
             mustChangePin: Boolean(x.mustChangePin) || legacyPlain === '0000',
             area: String(x.area || 'Salón'),
             email: x.email ? String(x.email) : undefined,
+            ...(Array.isArray(x.allowedCashRegisterIds)
+              ? { allowedCashRegisterIds: x.allowedCashRegisterIds.map(String) }
+              : {}),
           };
         });
         callbacks.onUsers(users);
@@ -2296,6 +2364,24 @@ export async function fsUpdateOrder(
       reference: boundStr(order.customer.reference, 120),
     };
   }
+  if (order.cashRegisterId && order.cashRegisterId.trim()) {
+    updatePayload.cashRegisterId = sanitizeFirestoreId(order.cashRegisterId, 'caja');
+  }
+  if (Array.isArray(order.tags)) {
+    updatePayload.tags = order.tags.map((t) => boundStr(t, 40)).filter(Boolean).slice(0, 10);
+  }
+  if (typeof order.dinerLabel === 'string' && order.dinerLabel.trim()) {
+    updatePayload.dinerLabel = boundStr(order.dinerLabel, 60);
+  }
+  if (order.customerId && order.customerId.trim()) {
+    updatePayload.customerId = sanitizeFirestoreId(order.customerId, 'cust');
+  }
+  if (order.customerName && order.customerName.trim()) {
+    updatePayload.customerName = boundStr(order.customerName, 120);
+  }
+  if (typeof order.customerDiscountPct === 'number' && Number.isFinite(order.customerDiscountPct)) {
+    updatePayload.customerDiscountPct = Math.min(50, Math.max(0, order.customerDiscountPct));
+  }
 
   const finishUpload = beginPendingUpload(`Actualizar comanda #${order.number}`);
   try {
@@ -2527,6 +2613,24 @@ export async function fsCloseAndPayOrder(
     if (typeof sale.amountCash === 'number') salePayload.amountCash = Math.round(sale.amountCash);
     if (typeof sale.amountCard === 'number') salePayload.amountCard = Math.round(sale.amountCard);
     if (typeof sale.changeGiven === 'number') salePayload.changeGiven = Math.round(sale.changeGiven);
+    if (sale.cashRegisterId && sale.cashRegisterId.trim()) {
+      salePayload.cashRegisterId = sanitizeFirestoreId(sale.cashRegisterId, 'caja');
+    }
+    if (Array.isArray(sale.tags) && sale.tags.length > 0) {
+      salePayload.tags = sale.tags.map((t) => boundStr(t, 40)).filter(Boolean).slice(0, 10);
+    }
+    if (sale.dinerLabel && sale.dinerLabel.trim()) {
+      salePayload.dinerLabel = boundStr(sale.dinerLabel, 60);
+    }
+    if (sale.customerId && sale.customerId.trim()) {
+      salePayload.customerId = sanitizeFirestoreId(sale.customerId, 'cust');
+    }
+    if (sale.customerName && sale.customerName.trim()) {
+      salePayload.customerName = boundStr(sale.customerName, 120);
+    }
+    if (typeof sale.customerDiscountPct === 'number' && Number.isFinite(sale.customerDiscountPct)) {
+      salePayload.customerDiscountPct = Math.min(50, Math.max(0, sale.customerDiscountPct));
+    }
     return salePayload;
   };
 
@@ -2701,13 +2805,30 @@ export async function fsCloseShift(
       const liveExpectedCents = Math.max(0, Math.round(Number(liveShift.expectedCashCents) || 0));
       const liveDiffCents = actualCents - liveExpectedCents;
 
-      tx.update(shiftRef, {
+      const shiftClosePayload: Record<string, unknown> = {
         isOpen: false,
         closedAt: serverTimestamp(),
         actualCashCents: actualCents,
         differenceCents: liveDiffCents,
         closedByUser: boundStr(shift.closedByUser, 80, 'Caja'),
-      });
+      };
+      if (shift.cashRegisterId && shift.cashRegisterId.trim()) {
+        shiftClosePayload.cashRegisterId = sanitizeFirestoreId(shift.cashRegisterId, 'caja');
+      }
+      if (typeof shift.blindCut === 'boolean') shiftClosePayload.blindCut = shift.blindCut;
+      if (typeof shift.countedCardCents === 'number') {
+        shiftClosePayload.countedCardCents = Math.max(0, Math.round(shift.countedCardCents));
+      }
+      if (typeof shift.countedTransferCents === 'number') {
+        shiftClosePayload.countedTransferCents = Math.max(0, Math.round(shift.countedTransferCents));
+      }
+      if (typeof shift.cardDifferenceCents === 'number') {
+        shiftClosePayload.cardDifferenceCents = Math.round(shift.cardDifferenceCents);
+      }
+      if (typeof shift.transferDifferenceCents === 'number') {
+        shiftClosePayload.transferDifferenceCents = Math.round(shift.transferDifferenceCents);
+      }
+      tx.update(shiftRef, shiftClosePayload);
       tx.set(audRef, buildAuditPayload(auditEntry, user.uid, authorizedEmails));
     });
   } catch (error) {
@@ -3152,6 +3273,11 @@ export async function fsSaveStaffUser(
       if (staffUser.email && staffUser.email.trim()) {
         docData.email = boundStr(staffUser.email.toLowerCase(), 180);
       }
+      if (Array.isArray(staffUser.allowedCashRegisterIds)) {
+        docData.allowedCashRegisterIds = staffUser.allowedCashRegisterIds
+          .map((r) => sanitizeFirestoreId(r, 'caja'))
+          .slice(0, 20);
+      }
       tx.set(staffRef, docData);
       tx.set(doc(db, 'audit_logs', audId), buildAuditPayload(auditEntry, user.uid, authorizedEmails));
     });
@@ -3240,6 +3366,7 @@ function buildSanitizedPosConfigDoc(
     receiptFooter?: string;
     suggestedTipPct?: number;
     autoLockMinutes?: number;
+    strictStockLock?: boolean;
     permissions?: Record<UserRole, RolePermissions>;
     authorizedEmails?: string[];
   }
@@ -3257,7 +3384,9 @@ function buildSanitizedPosConfigDoc(
   const safePerms = buildRepairedPermissionsMatrix(rawPerms, DEFAULT_PERMISSIONS);
   const emailsSource = overrides.authorizedEmails ?? (Array.isArray(existing.authorizedEmails) ? existing.authorizedEmails : []);
 
-  return {
+  const strictStockSource =
+    overrides.strictStockLock !== undefined ? overrides.strictStockLock : existing.strictStockLock;
+  const baseDoc: Record<string, unknown> = {
     name: boundStr(nameRaw, 80) || DEFAULT_CONFIG.name,
     tagline: boundStr(taglineRaw, 120),
     address: boundStr(addressRaw, 200),
@@ -3274,6 +3403,10 @@ function buildSanitizedPosConfigDoc(
     ownerUid: typeof existing.ownerUid === 'string' && existing.ownerUid ? existing.ownerUid : sanitizeFirestoreId(fallbackOwnerUid, 'adm'),
     updatedAt: serverTimestamp(),
   };
+  if (typeof strictStockSource === 'boolean') {
+    baseDoc.strictStockLock = strictStockSource;
+  }
+  return baseDoc;
 }
 
 const RECONCILED_EMAILS_STORAGE_KEY = 'barbachu_reconciled_emails_sig_v1';
@@ -4691,3 +4824,27 @@ export function subscribeFirestoreSyncPulse(onSynced: (syncedAtMs: number) => vo
     onSynced(now);
   });
 }
+
+export {
+  fsSubscribeCashRegisters,
+  fsSaveCashRegister,
+  fsDeleteCashRegister,
+  fsSubscribeCashCuts,
+  fsSaveCashCut,
+  fsSubscribeExpenses,
+  fsSaveExpense,
+  fsDeleteExpense,
+  fsSubscribePriceLists,
+  fsSavePriceList,
+  fsDeletePriceList,
+  fsSubscribeCustomers,
+  fsSubscribeCustomerLedger,
+  fsSaveCustomerProfile,
+  fsDeleteCustomer,
+  fsRecordCustomerLedgerEntry,
+  fsUpdateStrictStockLock,
+  fsUpdateStaffAllowedRegisters,
+  fsUpdateProductExtras,
+  migrateLocalPhase3to5ToFirestore,
+} from './firestorePhase3to5';
+

@@ -54,6 +54,15 @@ import {
 import { GlassSurface } from '../ui';
 import { PosModifierSelectSheet } from './PosModifierSelectSheet';
 import { NamePinSignInPanel } from './NamePinSignInPanel';
+import { CustomersPanel } from './CustomersPanel';
+import {
+  DEFAULT_DINER_LABELS,
+  QUICK_SALE_TAGS,
+  loadOrderMetaMap,
+  requiresWaiterPinForOrder,
+  saveOrderMeta,
+  type CustomerAccount,
+} from '../../utils/customers';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 const AdminDashboard = lazyWithRetry(
   () => import('../admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard })),
@@ -147,6 +156,9 @@ import {
   fsFetchSalesPage,
   fsUpdateStaffPin,
   fsVerifyAnyAdminPinFromFirestore,
+  fsVerifyEmployeePinFromFirestore,
+  fsSubscribePriceLists,
+  migrateLocalPhase3to5ToFirestore,
   subscribeFirestoreSyncPulse,
   subscribePosWorkspace,
   subscribeShiftSalesWindow,
@@ -203,6 +215,17 @@ import {
 } from '../../utils/catalogHierarchy';
 import { filterModifiersForProduct } from '../../utils/modifiers';
 import { resolveProductModifierGroups } from '../../utils/productModifiers';
+import {
+  isProductOutOfStock,
+  loadActivePriceListId,
+  loadComboMap,
+  loadFavoriteKeys,
+  loadPriceLists,
+  loadStrictStockLock,
+  repriceCartItemsForPriceList,
+  resolveProductPriceCents,
+  saveActivePriceListId,
+} from '../../utils/catalogExtras';
 import {
   computeHistoryCutoffIso,
   mergeAndSortSales,
@@ -302,6 +325,55 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
   // Selected order in Cashier View
   const [payOrderId, setPayOrderId] = useState<string>('');
+
+  // Fase 4: Favoritos, Listas de precios, Combos y Bloqueo estricto sin stock (sincronizados con Firestore + fallback local)
+  const [remotePriceLists, setRemotePriceLists] = useState<ReturnType<typeof loadPriceLists> | null>(null);
+  const favoriteKeys = useMemo(() => {
+    const remote = (state.products || []).filter((p) => p.isFavorite).map((p) => p.key);
+    if (remote.length > 0) return remote;
+    return view ? loadFavoriteKeys() : [];
+  }, [state.products, view]);
+  const comboMap = useMemo(() => {
+    const remote: Record<string, NonNullable<SoftProduct['comboItems']>> = {};
+    for (const p of state.products || []) {
+      if (Array.isArray(p.comboItems) && p.comboItems.length > 0) remote[p.key] = p.comboItems;
+    }
+    if (Object.keys(remote).length > 0) return remote;
+    return view ? loadComboMap() : {};
+  }, [state.products, view]);
+  const priceLists = useMemo(
+    () => (remotePriceLists && remotePriceLists.length > 0 ? remotePriceLists : view ? loadPriceLists() : []),
+    [remotePriceLists, view]
+  );
+  const configStrictStockLock = state.config?.strictStockLock;
+  const strictStockLock = useMemo(
+    () =>
+      typeof configStrictStockLock === 'boolean'
+        ? configStrictStockLock
+        : view
+        ? loadStrictStockLock()
+        : false,
+    [configStrictStockLock, view]
+  );
+
+  // Fase 5: Etiquetas, comensales, clientes y protección de mesa por PIN de mesero
+  const [customersModalOpen, setCustomersModalOpen] = useState<boolean>(false);
+  const [activeOrderTags, setActiveOrderTags] = useState<string[]>([]);
+  const [activeDinerLabel, setActiveDinerLabel] = useState<string>('General');
+  const [linkedCustomer, setLinkedCustomer] = useState<CustomerAccount | null>(null);
+  const [pendingTablePinOrder, setPendingTablePinOrder] = useState<Order | null>(null);
+  const [activePriceListId, setActivePriceListId] = useState<string>(() => loadActivePriceListId());
+  const activePriceList = useMemo(
+    () => priceLists.find((l) => l.id === activePriceListId) || priceLists[0] || null,
+    [priceLists, activePriceListId]
+  );
+  const favoriteProducts = useMemo(
+    () =>
+      (state.products || []).filter(
+        (p) => p.saleEnabled && favoriteKeys.includes(p.key)
+      ),
+    [state.products, favoriteKeys]
+  );
 
   // Modals & Receipts
   const [activeReceiptSale, setActiveReceiptSale] = useState<Sale | null>(null);
@@ -728,6 +800,21 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const authorizedEmailsRef = React.useRef<string[]>(authorizedEmails);
   authorizedEmailsRef.current = authorizedEmails;
 
+  // Real-time priceLists subscription (fallback remains in localStorage)
+  useEffect(() => {
+    const activeUser = firebaseUserRef.current;
+    if (!authReady || !activeUser?.emailVerified || !workspaceAuthorized || !posAccessAllowed) {
+      return undefined;
+    }
+    return fsSubscribePriceLists(
+      activeUser,
+      (rows) => {
+        if (rows.length > 0) setRemotePriceLists(rows);
+      },
+      () => undefined
+    );
+  }, [authReady, firebaseUserUid, workspaceAuthorized, posAccessAllowed]);
+
   // Live terminal presence heartbeat (every 45s while connected, debounced on mount for StrictMode)
   useEffect(() => {
     const activeUser = firebaseUserRef.current;
@@ -789,6 +876,54 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const handleConfirmedToast = useCallback((toast: OrderToastEvent) => {
     setActiveToast(toast);
   }, []);
+
+  // One-time idempotent migration of localStorage Phase 3–5 backup -> Cloud Firestore
+  const phase3to5MigrationRanRef = useRef<string>('');
+  useEffect(() => {
+    const activeUser = firebaseUserRef.current;
+    if (
+      !authReady ||
+      !activeUser?.emailVerified ||
+      !workspaceAuthorized ||
+      !posAccessAllowed ||
+      cloudBooting ||
+      !employeeAuthenticated
+    ) {
+      return;
+    }
+    const role = state.activeUser?.role;
+    if (role !== 'admin' && role !== 'caja') return;
+    const runKey = `${workspaceOwnerUid || activeUser.uid}:${role}`;
+    if (phase3to5MigrationRanRef.current === runKey) return;
+    phase3to5MigrationRanRef.current = runKey;
+
+    void migrateLocalPhase3to5ToFirestore({
+      user: activeUser,
+      role,
+      authorizedEmails: authorizedEmailsRef.current,
+      ownerUid: workspaceOwnerUid || activeUser.uid,
+      products: state.products || [],
+    })
+      .then((res) => {
+        if (res.migratedCount > 0) {
+          notify(`Sincronización inicial completada (${res.migratedCount} registro(s) respaldados en la nube).`);
+        }
+      })
+      .catch(() => {
+        // Keep localStorage intact; will retry on next session
+      });
+  }, [
+    authReady,
+    firebaseUserUid,
+    workspaceAuthorized,
+    posAccessAllowed,
+    cloudBooting,
+    employeeAuthenticated,
+    state.activeUser?.role,
+    workspaceOwnerUid,
+    state.products,
+    notify,
+  ]);
 
   useEffect(() => {
     if (!activeToast || activeToast.variant === 'pending') return;
@@ -1195,14 +1330,40 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   // otherwise add directly to cart in a single tap.
   const handleSmartAddProduct = useCallback(
     (prod: SoftProduct) => {
-      const assignedGroups = resolveProductModifierGroups(prod);
-      if (assignedGroups.length > 0) {
-        handleOpenNewProductModifiers(prod);
+      const blockedByStock = isProductOutOfStock({
+        productKey: prod.key,
+        soldOutFlag: prod.soldOut,
+        strictStockLock,
+        recipes: state.recipes || [],
+        inventory: state.inventory || {},
+        comboMap,
+      });
+      if (blockedByStock) {
+        notify(`${prod.name} está agotado (bloqueo sin stock activo).`);
         return;
       }
-      handleAddProduct(prod);
+      const effectivePriceCents = resolveProductPriceCents(prod, activePriceList);
+      const pricedProd =
+        effectivePriceCents !== prod.priceCents
+          ? { ...prod, priceCents: effectivePriceCents }
+          : prod;
+      const assignedGroups = resolveProductModifierGroups(pricedProd);
+      if (assignedGroups.length > 0) {
+        handleOpenNewProductModifiers(pricedProd);
+        return;
+      }
+      handleAddProduct(pricedProd);
     },
-    [handleAddProduct, handleOpenNewProductModifiers]
+    [
+      activePriceList,
+      comboMap,
+      handleAddProduct,
+      handleOpenNewProductModifiers,
+      notify,
+      state.inventory,
+      state.recipes,
+      strictStockLock,
+    ]
   );
 
   const handleOpenCartItemModifiers = useCallback(
@@ -1892,7 +2053,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   const secondaryInstanceBanner = posTabState.isSecondary ? (
     <div
       role="alert"
-      className="p-3.5 rounded-2xl bg-[#38270c]/95 border border-warning/70 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg text-left"
+      className="p-3.5 rounded-2xl bg-warning/15 border border-warning/70 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg text-left"
     >
       <div className="flex items-start sm:items-center gap-3 min-w-0">
         <div className="w-9 h-9 rounded-xl bg-warning/20 text-accent-bright flex items-center justify-center shrink-0">
@@ -2279,7 +2440,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           {onSwitchToMenu && (
             <button
               type="button"
-              className="w-full min-h-[44px] py-2 px-3 rounded-2xl border border-accent/35 bg-[#1a1b1f] text-accent-bright text-xs font-bold hover:bg-accent/15 transition-colors flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] py-2 px-3 rounded-2xl border border-accent/35 bg-surface-elevated text-accent-bright text-xs font-bold hover:bg-accent/15 transition-colors flex items-center justify-center gap-2"
               onClick={onSwitchToMenu}
             >
               <BookOpen className="w-4 h-4" /> Ver Menú de Clientes
@@ -2515,7 +2676,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               {canViewInventory && lowStockItems.length > 0 && (
                 <div
                   role="alert"
-                  className="p-4 rounded-2xl bg-[#1e1518] border border-danger/45 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg"
+                  className="p-4 rounded-2xl bg-surface-elevated border border-danger/45 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg"
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-danger/20 text-danger flex items-center justify-center shrink-0">
@@ -2525,7 +2686,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       <h4 className="text-sm font-bold text-white flex flex-wrap items-center gap-2">
                         <span>Advertencia de Stock Bajo</span>
                         <span aria-hidden="true" className="text-white/30">·</span>
-                        <span className="text-xs font-bold text-[#ff7b7b] tabular-nums">
+                        <span className="text-xs font-bold text-danger tabular-nums">
                           {lowStockItems.length} insumo{lowStockItems.length > 1 ? 's' : ''} en o bajo mínimo
                         </span>
                       </h4>
@@ -3021,6 +3182,73 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     />
 
                     <div className="pos-product-grid-wrap flex-1 w-full min-w-0 p-3 sm:p-4 surface-card">
+                      {/* Fase 4: Price list selector & Favorites quick strip */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-3 border-b border-separator">
+                        <div className="flex items-center gap-2 text-xs">
+                          <label htmlFor="pos-price-list-select" className="text-label-tertiary font-semibold">
+                            Lista de precios:
+                          </label>
+                          <select
+                            id="pos-price-list-select"
+                            value={activePriceList?.id || 'general'}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              setActivePriceListId(nextId);
+                              saveActivePriceListId(nextId);
+                              const nextList = priceLists.find((l) => l.id === nextId) || priceLists[0];
+                              setCart((prev) =>
+                                repriceCartItemsForPriceList(prev, state.products || [], nextList)
+                              );
+                              notify(`Lista "${nextList?.name || 'General'}" aplicada.`);
+                            }}
+                            className="min-h-[38px] px-2.5 rounded-inner bg-surface-bg border border-separator text-white font-semibold"
+                          >
+                            {priceLists.map((list) => (
+                              <option key={list.id} value={list.id}>
+                                {list.name}
+                                {list.discountPct ? ` (−${list.discountPct}%)` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        {strictStockLock && (
+                          <span className="text-caption font-semibold text-danger">
+                            Bloqueo sin stock activo
+                          </span>
+                        )}
+                      </div>
+
+                      {favoriteProducts.length > 0 && !searchQuery.trim() && (
+                        <div className="mb-4 space-y-1.5">
+                          <div className="text-caption font-semibold text-accent-bright">
+                            Favoritos
+                          </div>
+                          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                            {favoriteProducts.map((fav) => {
+                              const favOut = isProductOutOfStock({
+                                productKey: fav.key,
+                                soldOutFlag: fav.soldOut,
+                                strictStockLock,
+                                recipes: state.recipes || [],
+                                inventory: state.inventory || {},
+                                comboMap,
+                              });
+                              return (
+                                <button
+                                  key={`fav-${fav.key}`}
+                                  type="button"
+                                  disabled={favOut}
+                                  onClick={() => handleSmartAddProduct(fav)}
+                                  className="min-h-[40px] px-3 rounded-inner bg-accent/12 hover:bg-accent/25 border border-accent/35 text-xs font-semibold text-accent-bright whitespace-nowrap shrink-0 disabled:opacity-45"
+                                >
+                                  {fav.name} · {favOut ? 'Agotado' : formatMoney(resolveProductPriceCents(fav, activePriceList))}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
                       <PosCatalogHeader
                         title={
                           searchQuery.trim()
@@ -3058,6 +3286,18 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               key={p.key}
                               product={p}
                               qtyInCart={cartQtyMap.get(p.key) || 0}
+                              hasModifiers={resolveProductModifierGroups(p).length > 0}
+                              canManageModifiers={isAdminRole}
+                              isFavorite={favoriteKeys.includes(p.key)}
+                              displayPriceCents={resolveProductPriceCents(p, activePriceList)}
+                              isOutOfStock={isProductOutOfStock({
+                                productKey: p.key,
+                                soldOutFlag: p.soldOut,
+                                strictStockLock,
+                                recipes: state.recipes || [],
+                                inventory: state.inventory || {},
+                                comboMap,
+                              })}
                               onAddProduct={handleSmartAddProduct}
                               onDecrementByKey={handleDecrementProductByKey}
                               onOpenModifiers={handleOpenNewProductModifiers}
@@ -3188,10 +3428,19 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
 
                   {/* Optional customer name for non-delivery services (searchable in Order History) */}
                   {currentService !== 'domicilio' && (
-                    <div className="text-xs">
-                      <label htmlFor="pos-customer-name" className="block text-[rgba(240,230,211,0.72)] mb-1 font-semibold">
-                        Cliente (Opcional)
-                      </label>
+                    <div className="text-xs space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="pos-customer-name" className="text-[rgba(240,230,211,0.72)] font-semibold">
+                          Cliente {linkedCustomer?.discountPct ? `(−${linkedCustomer.discountPct}%)` : '(Opcional)'}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setCustomersModalOpen(true)}
+                          className="text-caption font-semibold text-accent-bright hover:underline"
+                        >
+                          {linkedCustomer ? 'Cambiar / Cuenta' : 'Buscar / Cuenta corriente'}
+                        </button>
+                      </div>
                       <input
                         id="pos-customer-name"
                         type="text"
@@ -3202,6 +3451,73 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                       />
                     </div>
                   )}
+
+                  {/* Fase 5: Quick Sale Tags & Diner Sub-account */}
+                  <div className="space-y-2 text-xs pt-1 border-t border-separator">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="pos-diner-select" className="text-label-tertiary font-semibold">
+                        Comensal:
+                      </label>
+                      <select
+                        id="pos-diner-select"
+                        value={activeDinerLabel}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setActiveDinerLabel(next);
+                          if (currentOrderId) {
+                            saveOrderMeta(currentOrderId, {
+                              tags: activeOrderTags,
+                              dinerLabel: next,
+                              customerId: linkedCustomer?.id,
+                              customerName: linkedCustomer?.name,
+                              customerDiscountPct: linkedCustomer?.discountPct,
+                            });
+                          }
+                        }}
+                        className="min-h-[36px] px-2.5 rounded-inner bg-surface-bg border border-separator text-white"
+                      >
+                        {DEFAULT_DINER_LABELS.map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {QUICK_SALE_TAGS.map((tag) => {
+                        const active = activeOrderTags.includes(tag);
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              const nextTags = active
+                                ? activeOrderTags.filter((t) => t !== tag)
+                                : [...activeOrderTags, tag];
+                              setActiveOrderTags(nextTags);
+                              if (currentOrderId) {
+                                saveOrderMeta(currentOrderId, {
+                                  tags: nextTags,
+                                  dinerLabel: activeDinerLabel,
+                                  customerId: linkedCustomer?.id,
+                                  customerName: linkedCustomer?.name,
+                                  customerDiscountPct: linkedCustomer?.discountPct,
+                                });
+                              }
+                            }}
+                            className={`min-h-[34px] px-2.5 rounded-inner border text-caption font-semibold transition-colors ${
+                              active
+                                ? 'bg-accent/20 border-accent text-accent-bright'
+                                : 'bg-surface-bg/60 border-separator text-label-tertiary hover:text-white'
+                            }`}
+                          >
+                            {tag}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
                   {/* Domicilio customer data fields if delivery service is chosen */}
                   {currentService === 'domicilio' && (
@@ -3439,12 +3755,29 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 canViewPos={canViewPos}
                 canCollectPayment={canCollectPayment}
                 onOpenEmptyLocation={openLocationDraft}
-                onLoadOrder={loadOrderIntoDraft}
+                onLoadOrder={(order) => {
+                  if (
+                    requiresWaiterPinForOrder({
+                      order,
+                      activeUserName: state.activeUser?.name || '',
+                      activeUserRole: state.activeUser?.role || 'mesero',
+                    })
+                  ) {
+                    setPendingTablePinOrder(order);
+                    return;
+                  }
+                  const meta = loadOrderMetaMap()[order.id];
+                  setActiveOrderTags(meta?.tags || []);
+                  setActiveDinerLabel(meta?.dinerLabel || 'General');
+                  loadOrderIntoDraft(order);
+                }}
                 onAdvanceOrderStatus={handleAdvanceOrderStatus}
                 onOpenPreCheck={handleOpenPreCheck}
                 onOpenOrderOps={handleOpenOrderOps}
                 onGoToCash={handleGoToCash}
                 onNotify={notify}
+                sales={state.sales}
+                isAdmin={isAdminRole}
               />
             </Suspense>
           )}
@@ -4237,6 +4570,86 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           notify(`Acceso administrativo autorizado (${res.user.name}).`);
           return true;
         }}
+      />
+
+      {/* Fase 5: Waiter / Admin PIN protection for assigned tables */}
+      <IosPinPadModal
+        open={Boolean(pendingTablePinOrder)}
+        title="Mesa Asignada — Autorización por PIN"
+        subtitle={`Esta mesa está atendida por ${pendingTablePinOrder?.waiter || 'otro mesero'}. Ingresa su PIN o PIN de Administrador para modificarla.`}
+        rateLimitScope="table-waiter-lock"
+        allowCancel={true}
+        onCancel={() => setPendingTablePinOrder(null)}
+        onValidatePin={async (enteredPin) => {
+          if (!pendingTablePinOrder) return false;
+          let authorized = false;
+          if (firebaseUser) {
+            const adminRes = await fsVerifyAnyAdminPinFromFirestore(
+              enteredPin,
+              firebaseUser,
+              authorizedEmails
+            );
+            if (adminRes.ok) authorized = true;
+            else {
+              const targetWaiter = (state.users || []).find(
+                (u) => u.name.toLowerCase() === pendingTablePinOrder.waiter.toLowerCase()
+              );
+              if (targetWaiter) {
+                const waiterRes = await fsVerifyEmployeePinFromFirestore(
+                  targetWaiter.id,
+                  enteredPin,
+                  firebaseUser,
+                  authorizedEmails
+                );
+                if (waiterRes.ok) authorized = true;
+              }
+            }
+          } else {
+            const localMatch = (state.users || []).find(
+              (u) =>
+                u.pin === enteredPin &&
+                (u.role === 'admin' ||
+                  u.name.toLowerCase() === pendingTablePinOrder.waiter.toLowerCase())
+            );
+            if (localMatch) authorized = true;
+          }
+          if (!authorized) return false;
+          const target = pendingTablePinOrder;
+          setPendingTablePinOrder(null);
+          const meta = loadOrderMetaMap()[target.id];
+          setActiveOrderTags(meta?.tags || []);
+          setActiveDinerLabel(meta?.dinerLabel || 'General');
+          loadOrderIntoDraft(target);
+          notify(`Mesa #${target.number} desbloqueada.`);
+          return true;
+        }}
+      />
+
+      {/* Fase 5: Customers & Current Accounts Modal */}
+      <CustomersPanel
+        open={customersModalOpen}
+        onClose={() => setCustomersModalOpen(false)}
+        linkedCustomerId={linkedCustomer?.id}
+        authorizedEmails={authorizedEmails}
+        onSelectCustomer={(customer) => {
+          setLinkedCustomer(customer);
+          setDeliveryData((prev) => ({
+            ...prev,
+            name: customer ? customer.name : '',
+            phone: customer?.phone || prev.phone,
+          }));
+          if (currentOrderId && customer) {
+            saveOrderMeta(currentOrderId, {
+              tags: activeOrderTags,
+              dinerLabel: activeDinerLabel,
+              customerId: customer.id,
+              customerName: customer.name,
+              customerDiscountPct: customer.discountPct,
+            });
+          }
+          notify(customer ? `Cliente "${customer.name}" vinculado.` : 'Cliente desvinculado.');
+        }}
+        onNotify={notify}
       />
 
       {/* Tactile iOS PIN Pad Modal for Inline Inventory Merma/Ajuste Admin Authorization */}
