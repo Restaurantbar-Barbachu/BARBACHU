@@ -217,6 +217,24 @@ export function resolveItemModifierGroups(
   return getDefaultModifierGroupsForMenuItem(item.id, item.productKey || liveProduct?.key);
 }
 
+/**
+ * Resolves structured modifier groups for a POS catalog product:
+ * uses explicit `product.modifierGroups` if assigned, otherwise falls back
+ * to `DEFAULT_PRODUCT_KEY_MODIFIER_GROUPS[product.key]`.
+ */
+export function resolveProductModifierGroups(
+  product?: Pick<SoftProduct, 'key' | 'modifierGroups'> | null
+): ProductModifierGroup[] {
+  if (!product) return [];
+  if (Array.isArray(product.modifierGroups) && product.modifierGroups.length > 0) {
+    return cloneGroups(product.modifierGroups);
+  }
+  if (product.key && DEFAULT_PRODUCT_KEY_MODIFIER_GROUPS[product.key]) {
+    return cloneGroups(DEFAULT_PRODUCT_KEY_MODIFIER_GROUPS[product.key]);
+  }
+  return [];
+}
+
 export function getEffectiveGroupBounds(group: ProductModifierGroup): { min: number; max: number } {
   if (group.type === 'single_required') {
     return { min: 1, max: 1 };

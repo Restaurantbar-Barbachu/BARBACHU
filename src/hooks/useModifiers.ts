@@ -23,7 +23,14 @@ export const QUICK_ITEM_MODIFIERS = [
   'Para llevar',
 ];
 
-export function useModifiers(catalogProducts: SoftProduct[] = []) {
+const ADMIN_ONLY_MODIFIER_ERROR =
+  'Solo un administrador puede crear, editar o eliminar modificadores desde el panel de Administración.';
+
+export function useModifiers(
+  catalogProducts: SoftProduct[] = [],
+  options?: { canManage?: boolean }
+) {
+  const canManage = Boolean(options?.canManage);
   const [customModifiers, setCustomModifiers] = useState<ModifierOption[]>([]);
 
   const modifiers = useMemo(
@@ -36,6 +43,9 @@ export function useModifiers(catalogProducts: SoftProduct[] = []) {
 
   const addCustomModifier = useCallback(
     (rawName: string, pricePesos: number, scope?: ModifierScope): { id: string; error?: string } => {
+      if (!canManage) {
+        return { id: '', error: ADMIN_ONLY_MODIFIER_ERROR };
+      }
       const cleanName = normalizeModifierName(rawName).slice(0, 60);
       if (!cleanName) {
         return { id: '', error: 'Escribe el nombre del modificador o extra.' };
@@ -80,7 +90,7 @@ export function useModifiers(catalogProducts: SoftProduct[] = []) {
       ]);
       return { id };
     },
-    []
+    [canManage]
   );
 
   const updateCustomModifier = useCallback(
@@ -90,6 +100,9 @@ export function useModifiers(catalogProducts: SoftProduct[] = []) {
       pricePesos: number,
       scope?: ModifierScope
     ): { ok: boolean; error?: string } => {
+      if (!canManage) {
+        return { ok: false, error: ADMIN_ONLY_MODIFIER_ERROR };
+      }
       const cleanName = normalizeModifierName(rawName).slice(0, 60);
       if (!cleanName) {
         return { ok: false, error: 'El nombre del modificador es obligatorio.' };
@@ -107,12 +120,19 @@ export function useModifiers(catalogProducts: SoftProduct[] = []) {
       );
       return { ok: true };
     },
-    []
+    [canManage]
   );
 
-  const removeCustomModifier = useCallback((id: string) => {
-    setCustomModifiers((prev) => prev.filter((m) => m.id !== id));
-  }, []);
+  const removeCustomModifier = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      if (!canManage) {
+        return { ok: false, error: ADMIN_ONLY_MODIFIER_ERROR };
+      }
+      setCustomModifiers((prev) => prev.filter((m) => m.id !== id));
+      return { ok: true };
+    },
+    [canManage]
+  );
 
   const calculateModifierTotal = useCallback(
     (selected: Record<string, boolean>): number => {

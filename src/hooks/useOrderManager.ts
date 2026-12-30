@@ -492,7 +492,7 @@ export function useOrderManager({
   );
 
   const handleAddProductWithModifiers = useCallback(
-    (prod: SoftProduct, modsArray: OrderItemModifier[]) => {
+    (prod: SoftProduct, modsArray: OrderItemModifier[], note?: string) => {
       if (!activePerms?.canTakeOrders && !isAdminRole) {
         notify(`Tu rol (${activeRole.toUpperCase()}) no tiene permiso para tomar comandas.`, 'error');
         return;
@@ -501,6 +501,7 @@ export function useOrderManager({
         notify(`El producto "${prod.name}" tiene precio pendiente.`, 'error');
         return;
       }
+      const cleanNote = String(note || '').trim().slice(0, 200);
       const station = prod.station || classifyProductStation(prod.category);
       setCart((prev) => [
         ...prev,
@@ -510,13 +511,21 @@ export function useOrderManager({
           name: prod.name,
           priceCents: prod.priceCents,
           qty: 1,
-          note: '',
+          note: cleanNote,
           station,
           itemStatus: 'pending',
           modifiers: modsArray,
         },
       ]);
-      notify(`+1 ${prod.name} (${modsArray.length} modificadores)`, 'info');
+      const summaryParts: string[] = [];
+      if (modsArray.length > 0) summaryParts.push(`${modsArray.length} mod.`);
+      if (cleanNote) summaryParts.push('con nota');
+      notify(
+        summaryParts.length > 0
+          ? `+1 ${prod.name} (${summaryParts.join(', ')})`
+          : `+1 ${prod.name}`,
+        'info'
+      );
     },
     [activePerms?.canTakeOrders, activeRole, isAdminRole, notify]
   );

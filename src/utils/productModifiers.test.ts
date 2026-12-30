@@ -5,6 +5,7 @@ import {
   calculateConfiguredUnitPriceCents,
   flattenSelectedModifiers,
   getDefaultModifierGroupsForMenuItem,
+  resolveProductModifierGroups,
   toggleModifierOptionSelection,
   validateModifierSelections,
 } from './productModifiers';
@@ -113,3 +114,30 @@ test('Multiple selection group enforces min/max bounds', () => {
   assert.equal(validateModifierSelections([multiGroup], sel).valid, true);
   assert.equal(calculateConfiguredUnitPriceCents(5000, [multiGroup], sel), 6000);
 });
+
+test('resolveProductModifierGroups prioritizes explicit product groups over defaults', () => {
+  const fromDefault = resolveProductModifierGroups({ key: '1420' });
+  assert.equal(fromDefault.length, 1);
+  assert.equal(fromDefault[0].label, 'Salsa');
+
+  const customGroups = [
+    {
+      id: 'termino',
+      label: 'Término',
+      type: 'single_required' as const,
+      min: 1,
+      max: 1,
+      options: [
+        { id: 'medio', name: 'Medio', priceCents: 0 },
+        { id: 'bien-cocido', name: 'Bien cocido', priceCents: 0 },
+      ],
+    },
+  ];
+  const fromExplicit = resolveProductModifierGroups({ key: '1420', modifierGroups: customGroups });
+  assert.equal(fromExplicit.length, 1);
+  assert.equal(fromExplicit[0].id, 'termino');
+
+  assert.deepEqual(resolveProductModifierGroups({ key: '726' }), []);
+  assert.deepEqual(resolveProductModifierGroups(null), []);
+});
+

@@ -1738,7 +1738,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setNewProdModifierScope({ mode: 'all', productKeys: [], categories: [] });
                       setShowAddModal(true);
                     }}
-                    className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-success hover:bg-[#20b858] text-label-inverse font-bold text-xs shadow-md whitespace-nowrap inline-flex items-center gap-2 transition-colors"
+                    className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-success hover:bg-success text-label-inverse font-bold text-xs shadow-md whitespace-nowrap inline-flex items-center gap-2 transition-colors"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Agregar Producto</span>
@@ -1910,7 +1910,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 onClick={() => handleToggleProductSale(prod)}
                                 className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-bold uppercase transition-colors ${
                                   isRowActive
-                                    ? 'bg-[#122822] text-success border border-success/40'
+                                    ? 'bg-success-surface text-success border border-success/40'
                                     : 'bg-danger/15 text-danger border border-danger/40'
                                 }`}
                               >
@@ -1995,7 +1995,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 setNewUserEmail('');
                 setShowAddUserModal(true);
               }}
-              className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-success hover:bg-[#20b858] active:scale-[0.98] text-label-inverse font-bold text-xs shadow-md whitespace-nowrap inline-flex items-center gap-2 transition-[background-color,transform] duration-150"
+              className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-success hover:bg-success active:scale-[0.98] text-label-inverse font-bold text-xs shadow-md whitespace-nowrap inline-flex items-center gap-2 transition-[background-color,transform] duration-150"
             >
               <Plus className="w-4 h-4" />
               <span>Nuevo Empleado</span>
@@ -2141,7 +2141,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setState((prev) => ({ ...prev, activeUser: u }));
                           notify(`Sesión cambiada a: ${u.name}`);
                         }}
-                        className="min-h-[44px] px-3 rounded-2xl bg-success-surface text-accent-bright text-xs font-bold hover:bg-[#28584c] active:scale-[0.98] inline-flex items-center justify-center gap-1.5 transition-[background-color,transform] duration-150"
+                        className="min-h-[44px] px-3 rounded-2xl bg-success-surface text-accent-bright text-xs font-bold hover:bg-success-surface-2 active:scale-[0.98] inline-flex items-center justify-center gap-1.5 transition-[background-color,transform] duration-150"
                       >
                         <UserCheck className="w-3.5 h-3.5" />
                         <span>Activar</span>
@@ -2184,7 +2184,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 type="button"
                 disabled={syncingAuthEmails || !firebaseUser}
                 onClick={() => void handleSyncStaffEmailsCloud()}
-                className="min-h-[42px] px-4 py-2 rounded-2xl bg-success-surface hover:bg-[#28584c] border border-success/40 text-success text-xs font-bold whitespace-nowrap transition-colors disabled:opacity-50"
+                className="min-h-[42px] px-4 py-2 rounded-2xl bg-success-surface hover:bg-success-surface-2 border border-success/40 text-success text-xs font-bold whitespace-nowrap transition-colors disabled:opacity-50"
               >
                 {syncingAuthEmails ? 'Sincronizando accesos...' : 'Sincronizar accesos en nube'}
               </button>
@@ -2499,7 +2499,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 setClockSelectedUserId(state.users[0]?.id || '');
                 setClockModalOpen(true);
               }}
-              className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-success hover:bg-[#20b858] text-label-inverse font-bold text-xs shadow-md whitespace-nowrap inline-flex items-center gap-2 transition-colors"
+              className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-success hover:bg-success text-label-inverse font-bold text-xs shadow-md whitespace-nowrap inline-flex items-center gap-2 transition-colors"
             >
               <Clock className="w-4 h-4" />
               <span>Registrar Entrada</span>
@@ -2549,7 +2549,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <span
                           className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase ${
                             rec.status === 'activo'
-                              ? 'bg-[#122822] text-success border border-success/40'
+                              ? 'bg-success-surface text-success border border-success/40'
                               : 'bg-white/[0.06] text-[rgba(240,230,211,0.68)]'
                           }`}
                         >
@@ -3272,7 +3272,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-success hover:bg-[#20b858] active:scale-[0.98] text-label-inverse transition-[background-color,transform] duration-150"
+                  className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-success hover:bg-success active:scale-[0.98] text-label-inverse transition-[background-color,transform] duration-150"
                 >
                   {newProdCat === 'MODIFICADORES' ? 'Guardar Modificador' : 'Guardar Producto'}
                 </button>
@@ -3671,7 +3671,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-success hover:bg-[#20b858] active:scale-[0.98] text-label-inverse transition-[background-color,transform] duration-150"
+                  className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-success hover:bg-success active:scale-[0.98] text-label-inverse transition-[background-color,transform] duration-150"
                 >
                   Guardar Empleado
                 </button>
@@ -3850,7 +3850,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => handleConfirmDeleteUser(confirmDeleteUser)}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-danger hover:bg-[#c93b3b] active:scale-[0.98] text-white transition-[background-color,transform] duration-150"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-danger hover:bg-danger active:scale-[0.98] text-white transition-[background-color,transform] duration-150"
               >
                 Confirmar Eliminación
               </button>
@@ -3884,7 +3884,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => handleConfirmDeleteProduct(confirmDeleteProd)}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-danger hover:bg-[#c93b3b] active:scale-[0.98] text-white transition-[background-color,transform] duration-150"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-danger hover:bg-danger active:scale-[0.98] text-white transition-[background-color,transform] duration-150"
               >
                 Confirmar Eliminación
               </button>
@@ -3919,7 +3919,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 type="button"
                 disabled={cleaningDemo}
                 onClick={() => void handleRunDemoCleanup()}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-danger hover:bg-[#c93b3b] active:scale-[0.98] text-white disabled:opacity-50 transition-[background-color,transform] duration-150"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-danger hover:bg-danger active:scale-[0.98] text-white disabled:opacity-50 transition-[background-color,transform] duration-150"
               >
                 {cleaningDemo ? 'Limpiando...' : 'Confirmar y Limpiar'}
               </button>
@@ -3993,7 +3993,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   setClockModalOpen(false);
                   notify(`Entrada registrada para ${user.name}.`);
                 }}
-                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-success hover:bg-[#20b858] active:scale-[0.98] text-label-inverse transition-[background-color,transform] duration-150"
+                className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold bg-success hover:bg-success active:scale-[0.98] text-label-inverse transition-[background-color,transform] duration-150"
               >
                 Confirmar Entrada
               </button>

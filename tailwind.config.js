@@ -28,6 +28,7 @@ export default {
         accent: {
           DEFAULT: "var(--accent)",
           bright: "var(--accent-bright)",
+          muted: "var(--accent-muted)",
           dim: "var(--accent-dim)",
         },
         success: {

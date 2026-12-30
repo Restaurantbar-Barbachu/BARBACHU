@@ -45,20 +45,20 @@ export const ProductModifiers: React.FC<ProductModifiersProps> = ({
         return (
           <fieldset
             key={group.id}
-            className={`p-3.5 rounded-2xl border transition-colors ${
+            className={`p-3.5 rounded-inner border transition-colors ${
               isMissing
-                ? 'bg-[#e05252]/10 border-[#e05252]/60'
-                : 'bg-white/[0.03] border-white/10'
+                ? 'bg-danger/10 border-danger/60'
+                : 'bg-surface-elevated/70 border-separator'
             }`}
           >
             <div className="flex items-baseline justify-between gap-2 mb-2.5">
-              <legend className="font-semibold text-sm text-[#f0e6d3]">
+              <legend className="font-semibold text-sm text-label-primary">
                 {group.label}
-                {min > 0 && <span className="text-[#c8a84b] ml-1">*</span>}
+                {min > 0 && <span className="text-accent ml-1">*</span>}
               </legend>
               <span
-                className={`text-[11px] font-medium ${
-                  isMissing ? 'text-[#e05252] font-semibold' : 'text-[rgba(240,230,211,0.68)]'
+                className={`text-caption font-medium ${
+                  isMissing ? 'text-danger font-semibold' : 'text-label-secondary'
                 }`}
               >
                 {ruleText}
@@ -80,10 +80,10 @@ export const ProductModifiers: React.FC<ProductModifiersProps> = ({
                     onClick={() =>
                       onChange(toggleModifierOptionSelection(group, selections, opt.id))
                     }
-                    className={`min-h-[44px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] disabled:opacity-45 ${
+                    className={`min-h-[44px] px-3 py-2 rounded-inner border text-left flex items-center justify-between gap-2 transition-[background-color,border-color,transform] duration-150 active:scale-[0.98] disabled:opacity-45 ${
                       isSelected
-                        ? 'bg-[#c8a84b]/18 border-[#c8a84b] text-[#f0e6d3] shadow-[0_0_0_1px_rgba(200,168,75,0.35)]'
-                        : 'bg-[#0a0a0b]/60 border-white/10 text-[rgba(240,230,211,0.86)] hover:border-white/25 hover:bg-white/[0.05]'
+                        ? 'bg-accent/18 border-accent text-label-primary shadow-[0_0_0_1px_rgba(200,168,75,0.35)]'
+                        : 'bg-surface-bg/65 border-separator text-label-secondary hover:border-separator-strong hover:text-label-primary'
                     }`}
                   >
                     <span className="flex items-center gap-2 min-w-0">
@@ -92,8 +92,8 @@ export const ProductModifiers: React.FC<ProductModifiersProps> = ({
                           isMultiple ? 'rounded' : 'rounded-full'
                         } ${
                           isSelected
-                            ? 'bg-[#c8a84b] border-[#c8a84b] text-[#0a0a0b]'
-                            : 'border-white/30 bg-transparent'
+                            ? 'bg-accent border-accent text-label-inverse'
+                            : 'border-separator-strong bg-transparent'
                         }`}
                         aria-hidden="true"
                       >
@@ -104,8 +104,8 @@ export const ProductModifiers: React.FC<ProductModifiersProps> = ({
                     <span
                       className={`text-xs tabular-nums shrink-0 ${
                         opt.priceCents > 0
-                          ? 'text-[#e8d090] font-bold'
-                          : 'text-[rgba(240,230,211,0.6)] font-medium'
+                          ? 'text-accent-bright font-bold'
+                          : 'text-label-tertiary font-medium'
                       }`}
                     >
                       {opt.priceCents > 0 ? `+${formatMoney(opt.priceCents)}` : 'Incluido'}
@@ -116,7 +116,7 @@ export const ProductModifiers: React.FC<ProductModifiersProps> = ({
             </div>
 
             {isMissing && (
-              <p className="mt-2 text-xs text-[#e05252] font-medium">
+              <p className="mt-2 text-xs text-danger font-medium">
                 Selecciona una opción en &ldquo;{group.label}&rdquo; para continuar.
               </p>
             )}

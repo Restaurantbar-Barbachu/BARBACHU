@@ -198,7 +198,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                   · {locationLabel(order.service, order.location)}
                 </span>
               </div>
-              <div className="text-xs text-[#9da5b4] tabular-nums mt-0.5">
+              <div className="text-xs text-label-secondary tabular-nums mt-0.5">
                 {order.waiter} ·{' '}
                 {new Date(order.createdAt).toLocaleTimeString('es-MX', {
                   hour: '2-digit',
@@ -214,7 +214,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                   data-testid={`kds-timer-${order.id}`}
                   className={`px-2 py-0.5 rounded-lg text-xs font-mono font-bold tabular-nums inline-flex items-center gap-1 border ${
                     sla.isOverdue || sla.severity === 'critical'
-                      ? 'bg-danger/25 text-[#ff9b9b] border-danger/70'
+                      ? 'bg-danger/25 text-danger border-danger/70'
                       : sla.severity === 'warning'
                       ? 'bg-accent/20 text-accent-bright border-accent/50'
                       : 'bg-white/[0.06] text-[#d5dbe6] border-white/10'
@@ -222,7 +222,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                   title={`Cronómetro en vivo · Meta SLA ${sla.dominantStation}: ${sla.targetMinutes} min`}
                 >
                   {sla.isOverdue ? (
-                    <AlertTriangle className="w-3 h-3 text-[#ff8a8a]" aria-hidden="true" />
+                    <AlertTriangle className="w-3 h-3 text-danger" aria-hidden="true" />
                   ) : (
                     <Clock className="w-3 h-3" aria-hidden="true" />
                   )}
@@ -240,10 +240,10 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                   data-testid={`kds-sla-badge-${order.id}`}
                   className={`text-caption font-mono font-bold tracking-wide inline-flex items-center gap-1 tabular-nums ${
                     sla.isOverdue
-                      ? 'text-[#ff8a8a]'
+                      ? 'text-danger'
                       : sla.severity === 'warning'
                       ? 'text-accent-bright'
-                      : 'text-[#6ee7b7]'
+                      : 'text-success'
                   }`}
                 >
                   {sla.isOverdue ? (
@@ -429,7 +429,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
               Cocina excedidas:{' '}
               <strong
                 className={`font-mono ${
-                  slaSummary.cocinaOverdueCount > 0 ? 'text-[#ff8a8a]' : 'text-[#6ee7b7]'
+                  slaSummary.cocinaOverdueCount > 0 ? 'text-danger' : 'text-success'
                 }`}
               >
                 {slaSummary.cocinaOverdueCount}
@@ -439,7 +439,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
               Barra excedidas:{' '}
               <strong
                 className={`font-mono ${
-                  slaSummary.barraOverdueCount > 0 ? 'text-[#ff8a8a]' : 'text-[#6ee7b7]'
+                  slaSummary.barraOverdueCount > 0 ? 'text-danger' : 'text-success'
                 }`}
               >
                 {slaSummary.barraOverdueCount}
@@ -463,7 +463,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                 onlyOverdue
                   ? 'bg-danger border-danger text-white'
                   : slaSummary.overdueCount > 0
-                  ? 'bg-danger/18 border-danger/65 text-[#ff9b9b] hover:bg-danger/28'
+                  ? 'bg-danger/18 border-danger/65 text-danger hover:bg-danger/28'
                   : 'bg-white/[0.05] border-white/15 text-[rgba(240,230,211,0.78)] hover:text-white'
               }`}
             >
@@ -481,9 +481,9 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
             className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-danger/18 border border-danger/70 text-xs text-white"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <AlertTriangle className="w-4 h-4 text-[#ff8a8a] shrink-0" aria-hidden="true" />
+              <AlertTriangle className="w-4 h-4 text-danger shrink-0" aria-hidden="true" />
               <div className="min-w-0">
-                <span className="font-bold text-[#ff9b9b]">
+                <span className="font-bold text-danger">
                   Alerta SLA · {slaSummary.overdueCount}{' '}
                   {slaSummary.overdueCount === 1 ? 'comanda excedida' : 'comandas excedidas'}
                 </span>
@@ -537,7 +537,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                     <div className="min-w-0">
                       <div className="font-bold text-white flex items-center gap-1.5">
                         {entry.station === 'barra' ? (
-                          <Wine className="w-3.5 h-3.5 text-[#3b82f6] shrink-0" aria-hidden="true" />
+                          <Wine className="w-3.5 h-3.5 text-info shrink-0" aria-hidden="true" />
                         ) : (
                           <Flame className="w-3.5 h-3.5 text-warning shrink-0" aria-hidden="true" />
                         )}
@@ -578,7 +578,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -6 }}
                       transition={KDS_EMPTY_TRANSITION}
-                      className="py-16 text-center text-[#9da5b4] text-xs"
+                      className="py-16 text-center text-label-secondary text-xs"
                     >
                       Sin órdenes en espera
                     </motion.div>
@@ -598,7 +598,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                       >
                         {renderTicketMetaHeader(order)}
 
-                        <div className="my-3 py-2.5 border-y border-[#2b303c] space-y-2.5 text-xs">
+                        <div className="my-3 py-2.5 border-y border-separator-strong space-y-2.5 text-xs">
                           {filterKdsOrderItems(order.items, kitchenStation).map((i, idx) => {
                             const st = i.itemStatus || 'pending';
                             const nxt = nextItemStatus(st);
@@ -609,7 +609,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                                 key={i.lineId || `${i.key}-${idx}`}
                                 layout="position"
                                 transition={KDS_EMPTY_TRANSITION}
-                                className="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-[#16191f]/80"
+                                className="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-surface-elevated/80"
                               >
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-baseline gap-2 leading-snug">
@@ -620,8 +620,8 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                                       {i.name}
                                     </span>
                                   </div>
-                                  <div className="text-[11px] text-[#9da5b4] flex items-center gap-1.5 mt-1">
-                                    <span className={itemStation === 'barra' ? 'text-[#60a5fa] font-semibold uppercase' : 'text-warning font-semibold uppercase'}>
+                                  <div className="text-[11px] text-label-secondary flex items-center gap-1.5 mt-1">
+                                    <span className={itemStation === 'barra' ? 'text-info font-semibold capitalize' : 'text-warning font-semibold capitalize'}>
                                       {itemStation}
                                     </span>
                                     <span>·</span>
@@ -669,7 +669,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                         <button
                           type="button"
                           onClick={() => onAdvanceOrderStatus(order.id, 'sent')}
-                          className="w-full min-h-[48px] py-2.5 rounded-xl bg-warning hover:bg-[#d4af37] text-black font-bold text-xs inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-[background-color,transform]"
+                          className="w-full min-h-[48px] py-2.5 rounded-xl bg-warning hover:bg-accent text-black font-bold text-xs inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-[background-color,transform]"
                         >
                           <Play className="w-4 h-4 fill-current" /> Iniciar Preparación Completa
                         </button>
@@ -683,7 +683,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
             {/* Column 2: Preparando */}
             <div className="kds-column" data-testid="kds-column-preparing">
               <div className="kds-column-header">
-                <span className="font-bold text-sm text-[#3b82f6] tracking-tight">EN PREPARACIÓN</span>
+                <span className="font-bold text-sm text-info tracking-tight">EN PREPARACIÓN</span>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-white/10 text-white tabular-nums">
                   {preparingOrders.length}
                 </span>
@@ -699,7 +699,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -6 }}
                       transition={KDS_EMPTY_TRANSITION}
-                      className="py-16 text-center text-[#9da5b4] text-xs"
+                      className="py-16 text-center text-label-secondary text-xs"
                     >
                       Sin órdenes en cocción
                     </motion.div>
@@ -719,7 +719,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                       >
                         {renderTicketMetaHeader(order)}
 
-                        <div className="my-3 py-2.5 border-y border-[#2b303c] space-y-2.5 text-xs">
+                        <div className="my-3 py-2.5 border-y border-separator-strong space-y-2.5 text-xs">
                           {filterKdsOrderItems(order.items, kitchenStation).map((i, idx) => {
                             const st = i.itemStatus || 'pending';
                             const nxt = nextItemStatus(st);
@@ -730,7 +730,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                                 key={i.lineId || `${i.key}-${idx}`}
                                 layout="position"
                                 transition={KDS_EMPTY_TRANSITION}
-                                className="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-[#16191f]/80"
+                                className="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-surface-elevated/80"
                               >
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-baseline gap-2 leading-snug">
@@ -741,8 +741,8 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                                       {i.name}
                                     </span>
                                   </div>
-                                  <div className="text-[11px] text-[#9da5b4] flex items-center gap-1.5 mt-1">
-                                    <span className={itemStation === 'barra' ? 'text-[#60a5fa] font-semibold uppercase' : 'text-warning font-semibold uppercase'}>
+                                  <div className="text-[11px] text-label-secondary flex items-center gap-1.5 mt-1">
+                                    <span className={itemStation === 'barra' ? 'text-info font-semibold capitalize' : 'text-warning font-semibold capitalize'}>
                                       {itemStation}
                                     </span>
                                     <span>·</span>
@@ -804,7 +804,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                         <button
                           type="button"
                           onClick={() => onAdvanceOrderStatus(order.id, 'preparing')}
-                          className="w-full min-h-[48px] py-2.5 rounded-xl bg-success hover:bg-[#20b858] text-black font-bold text-xs inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-[background-color,transform]"
+                          className="w-full min-h-[48px] py-2.5 rounded-xl bg-success hover:bg-success text-black font-bold text-xs inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-[background-color,transform]"
                         >
                           <Check className="w-4 h-4" /> Marcar Estación Lista
                         </button>
@@ -834,7 +834,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -6 }}
                       transition={KDS_EMPTY_TRANSITION}
-                      className="py-16 text-center text-[#9da5b4] text-xs"
+                      className="py-16 text-center text-label-secondary text-xs"
                     >
                       Sin órdenes por servir
                     </motion.div>
@@ -853,14 +853,14 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                         className="kds-ticket mb-0 border-success/40"
                       >
                         {renderTicketMetaHeader(order)}
-                        <div className="text-[11px] text-[#9da5b4] mt-1">
+                        <div className="text-[11px] text-label-secondary mt-1">
                           Estado:{' '}
-                          <span className="text-success font-bold uppercase">
+                          <span className="text-success font-bold">
                             {ORDER_STATUS_LABELS[order.status] || order.status}
                           </span>
                         </div>
 
-                        <div className="my-3 py-2.5 border-y border-[#2b303c] space-y-2 text-xs">
+                        <div className="my-3 py-2.5 border-y border-separator-strong space-y-2 text-xs">
                           {filterKdsOrderItems(order.items, kitchenStation).map((i, idx) => {
                             const st = i.itemStatus || 'pending';
                             const nxt = nextItemStatus(st);
@@ -879,7 +879,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                                     </span>
                                     <span className="font-medium text-[13px] text-white break-words">
                                       {i.name}{' '}
-                                      <span className="text-[11px] text-[#9da5b4]">
+                                      <span className="text-[11px] text-label-secondary">
                                         ({ITEM_STATUS_LABELS[st]})
                                       </span>
                                     </span>
@@ -907,7 +907,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                                   <button
                                     type="button"
                                     onClick={() => onAdvanceItemStatus(order.id, i.lineId || i.key, 'served')}
-                                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-success-surface hover:bg-[#28584c] text-success font-bold text-xs shrink-0 inline-flex items-center gap-1.5 active:scale-[0.97] transition-[background-color,transform]"
+                                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-success-surface hover:bg-success-surface-2 text-success font-bold text-xs shrink-0 inline-flex items-center gap-1.5 active:scale-[0.97] transition-[background-color,transform]"
                                   >
                                     <UtensilsCrossed className="w-4 h-4" /> Servir
                                   </button>
@@ -921,7 +921,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                           <button
                             type="button"
                             onClick={() => onAdvanceOrderStatus(order.id, 'ready')}
-                            className="w-full min-h-[48px] py-2.5 rounded-xl bg-[#1e222b] hover:bg-[#2b303c] border border-[#2b303c] text-white font-bold text-xs inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-[background-color,transform]"
+                            className="w-full min-h-[48px] py-2.5 rounded-xl bg-surface-elevated-2 hover:bg-separator-strong border border-separator-strong text-white font-bold text-xs inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-[background-color,transform]"
                           >
                             <CheckCheck className="w-4 h-4 text-success" /> Marcar Todo Entregado en Mesa
                           </button>
@@ -929,7 +929,7 @@ export const KitchenView: React.FC<KitchenViewProps> = React.memo(
                           <button
                             type="button"
                             onClick={() => onGoToCash(order.id)}
-                            className="w-full min-h-[48px] py-2.5 rounded-xl bg-[#d4af37] hover:bg-accent-bright text-black font-bold text-xs inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-[background-color,transform]"
+                            className="w-full min-h-[48px] py-2.5 rounded-xl bg-accent hover:bg-accent-bright text-black font-bold text-xs inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-[background-color,transform]"
                           >
                             <Banknote className="w-4 h-4" /> Lista para Cobrar en Caja
                           </button>

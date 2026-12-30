@@ -385,7 +385,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
                   <button
                     type="button"
                     onClick={() => onOpenPreCheck(entry.sourceOrder!)}
-                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-success-surface hover:bg-[#28584c] border border-accent/40 text-accent-bright text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-success-surface hover:bg-success-surface-2 border border-accent/40 text-accent-bright text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                   >
                     <FileText className="w-3.5 h-3.5" /> Pre-cuenta
                   </button>
@@ -416,7 +416,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse tabular-nums">
                   <thead>
-                    <tr className="border-b border-white/10 text-[11px] uppercase tracking-wider text-[rgba(240,230,211,0.68)]">
+                    <tr className="border-b border-separator text-xs font-semibold text-label-secondary">
                       <th className="py-1.5 pr-3 font-semibold">Cant.</th>
                       <th className="py-1.5 pr-3 font-semibold">Producto</th>
                       <th className="py-1.5 pr-3 font-semibold">Estación</th>
@@ -503,7 +503,7 @@ export const OrderHistoryView: React.FC<OrderHistoryViewProps> = React.memo(
             <button
               type="button"
               onClick={handleExportHistoryCsv}
-              className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-success-surface hover:bg-[#28584c] border border-accent/40 text-xs font-bold text-accent-bright inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-success-surface hover:bg-success-surface-2 border border-accent/40 text-xs font-bold text-accent-bright inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
             >
               <Download className="w-3.5 h-3.5" /> <span>Exportar CSV</span>
             </button>

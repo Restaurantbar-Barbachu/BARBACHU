@@ -10,15 +10,14 @@ import {
   Bell,
   BellOff,
   BookOpen,
-  Check,
   CheckCircle2,
   Clock,
   Cloud,
   DollarSign,
-  Edit3,
   FileText,
   Flame,
   History,
+  KeyRound,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -35,7 +34,6 @@ import {
   Settings,
   Sparkles,
   Tag,
-  Trash2,
   UserCheck,
   UtensilsCrossed,
   X,
@@ -44,7 +42,6 @@ import {
 import { useDialogA11y } from '../../hooks/useDialogA11y';
 import {
   FullPosState,
-  ModifierScope,
   Order,
   OrderItem,
   Sale,
@@ -54,7 +51,9 @@ import {
   DeviceStation,
   TerminalSession,
 } from '../../types';
-import { ModifierScopePicker } from './ModifierScopePicker';
+import { GlassSurface } from '../ui';
+import { PosModifierSelectSheet } from './PosModifierSelectSheet';
+import { NamePinSignInPanel } from './NamePinSignInPanel';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 const AdminDashboard = lazyWithRetry(
   () => import('../admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard })),
@@ -145,9 +144,7 @@ import {
   deleteTerminalSession,
   ensureEmailList,
   fetchSalesHistorySince,
-  fsDeleteProduct,
   fsFetchSalesPage,
-  fsSaveProduct,
   fsUpdateStaffPin,
   fsVerifyAnyAdminPinFromFirestore,
   subscribeFirestoreSyncPulse,
@@ -204,14 +201,8 @@ import {
   filterCatalogProductsByHierarchy,
   MainCatalogCategory,
 } from '../../utils/catalogHierarchy';
-import {
-  buildModifierProductKey,
-  filterModifiersForProduct,
-  formatModifierScopeSummary,
-  isModifierScopeValid,
-  normalizeModifierName,
-  normalizeModifierScope,
-} from '../../utils/modifiers';
+import { filterModifiersForProduct } from '../../utils/modifiers';
+import { resolveProductModifierGroups } from '../../utils/productModifiers';
 import {
   computeHistoryCutoffIso,
   mergeAndSortSales,
@@ -284,44 +275,22 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     error: null,
   });
 
-  // Modifiers Modal UI State
+  // Read-only Modifiers Sheet UI State (create/edit/delete centralized in AdminDashboard)
   const [modifierModalProduct, setModifierModalProduct] = useState<SoftProduct | null>(null);
   const [selectedModifiers, setSelectedModifiers] = useState<Record<string, boolean>>({});
   const [editingCartItemIndex, setEditingCartItemIndex] = useState<number | null>(null);
   const [editingItemModifiers, setEditingItemModifiers] = useState<Record<string, boolean>>({});
-  const [customModName, setCustomModName] = useState<string>('');
-  const [customModPrice, setCustomModPrice] = useState<string>('0');
-  const [customModError, setCustomModError] = useState<string>('');
-  const [modifierSearch, setModifierSearch] = useState<string>('');
-  const [editingModOptionId, setEditingModOptionId] = useState<string | null>(null);
-  const [editingModName, setEditingModName] = useState<string>('');
-  const [editingModPrice, setEditingModPrice] = useState<string>('0');
-  const [editingModScope, setEditingModScope] = useState<ModifierScope>({
-    mode: 'all',
-    productKeys: [],
-    categories: [],
-  });
-  const [customModScope, setCustomModScope] = useState<ModifierScope>({
-    mode: 'all',
-    productKeys: [],
-    categories: [],
-  });
-  const [showCustomScopePicker, setShowCustomScopePicker] = useState<boolean>(false);
-  const [showAllCatalogModifiers, setShowAllCatalogModifiers] = useState<boolean>(false);
-  const [confirmDeleteModId, setConfirmDeleteModId] = useState<string | null>(null);
+  const [showNamePinOption, setShowNamePinOption] = useState<boolean>(false);
 
   // Manual Item Modal open flag (form state encapsulated inside PosManualItemModal)
   const [manualItemModalOpen, setManualItemModalOpen] = useState<boolean>(false);
 
   const {
     modifiers,
-    addCustomModifier,
-    updateCustomModifier,
-    removeCustomModifier,
-    calculateModifierTotal,
-    getModifiersArray,
     buildSelectionFromItem,
-  } = useModifiers(state.products);
+  } = useModifiers(state.products, {
+    canManage: (state.activeUser?.role || 'mesero') === 'admin',
+  });
 
   // Hierarchical Filtering & Search (Categoría -> Subcategoría -> Grupo)
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -1206,10 +1175,6 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     notify,
   });
 
-  const canPersistCatalogModifiers = Boolean(
-    isAdminRole && (!firebaseUser || isFirebaseAdmin)
-  );
-
   const handleOpenNewProductModifiers = useCallback(
     (prod: SoftProduct) => {
       if (!activePerms?.canTakeOrders && !isAdminRole) {
@@ -1221,349 +1186,31 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
         return;
       }
       setSelectedModifiers({});
-      setCustomModName('');
-      setCustomModPrice('0');
-      setCustomModError('');
-      setCustomModScope({ mode: 'all', productKeys: [], categories: [] });
-      setShowCustomScopePicker(false);
-      setShowAllCatalogModifiers(false);
-      setModifierSearch('');
-      setEditingModOptionId(null);
-      setConfirmDeleteModId(null);
       setModifierModalProduct(prod);
     },
     [activePerms?.canTakeOrders, activeRole, isAdminRole, notify]
   );
 
+  // Auto-open the read-only modifier sheet when tapping a product with assigned modifier groups;
+  // otherwise add directly to cart in a single tap.
+  const handleSmartAddProduct = useCallback(
+    (prod: SoftProduct) => {
+      const assignedGroups = resolveProductModifierGroups(prod);
+      if (assignedGroups.length > 0) {
+        handleOpenNewProductModifiers(prod);
+        return;
+      }
+      handleAddProduct(prod);
+    },
+    [handleAddProduct, handleOpenNewProductModifiers]
+  );
+
   const handleOpenCartItemModifiers = useCallback(
     (item: OrderItem, idx: number) => {
       setEditingCartItemIndex(idx);
-      setCustomModName('');
-      setCustomModPrice('0');
-      setCustomModError('');
-      setCustomModScope({ mode: 'all', productKeys: [], categories: [] });
-      setShowCustomScopePicker(false);
-      setShowAllCatalogModifiers(false);
-      setModifierSearch('');
-      setEditingModOptionId(null);
-      setConfirmDeleteModId(null);
       setEditingItemModifiers(buildSelectionFromItem(item));
     },
     [buildSelectionFromItem]
-  );
-
-  const handleCreateModifierInComandero = useCallback(
-    (
-      rawName: string,
-      pricePesos: number,
-      setActiveSelection: React.Dispatch<React.SetStateAction<Record<string, boolean>>>,
-      scope?: ModifierScope
-    ) => {
-      const cleanName = normalizeModifierName(rawName).slice(0, 60);
-      if (!cleanName) {
-        setCustomModError('Escribe el nombre del modificador o extra.');
-        return;
-      }
-      const normalizedScope = normalizeModifierScope(scope);
-      if (normalizedScope.mode === 'specific' && !isModifierScopeValid(normalizedScope)) {
-        setCustomModError('Selecciona al menos un producto o categoría específica.');
-        return;
-      }
-
-      const safePesos = Number.isFinite(pricePesos) ? Math.max(0, pricePesos) : 0;
-      const existing = modifiers.find(
-        (m) => m.name.toLowerCase() === cleanName.toLowerCase()
-      );
-      if (existing) {
-        setActiveSelection((prev) => ({ ...prev, [existing.id]: true }));
-        setCustomModName('');
-        setCustomModPrice('0');
-        setCustomModError('');
-        setCustomModScope({ mode: 'all', productKeys: [], categories: [] });
-        setShowCustomScopePicker(false);
-        notify(`Modificador "${existing.name}" seleccionado.`);
-        return;
-      }
-
-      if (canPersistCatalogModifiers) {
-        const newKey = buildModifierProductKey(
-          cleanName,
-          state.products.map((p) => p.key)
-        );
-        const priceCents = Math.round(safePesos * 100);
-        const newProd: SoftProduct = {
-          key: newKey,
-          name: cleanName,
-          group: '12',
-          category: 'MODIFICADORES',
-          station: 'cocina',
-          sourcePrice: safePesos,
-          priceCents,
-          saleEnabled: true,
-          ...(normalizedScope.mode === 'specific' ? { modifierScope: normalizedScope } : {}),
-        };
-        const scopeDesc = formatModifierScopeSummary(normalizedScope, state.products);
-        const auditEntry: AuditLogEntry = {
-          id: uid(),
-          at: new Date().toISOString(),
-          user: state.activeUser.name,
-          action: 'Modificador creado en Comandero',
-          detail: `${cleanName} (${formatMoney(priceCents)} · ${scopeDesc}) sincronizado en catálogo`,
-        };
-        setState((prev) => ({
-          ...prev,
-          products: [newProd, ...prev.products],
-          audit: [...prev.audit, auditEntry],
-        }));
-        if (firebaseUser) {
-          void fsSaveProduct(
-            newProd,
-            firebaseUser,
-            auditEntry,
-            authorizedEmails,
-            workspaceOwnerUid
-          ).catch((err) => {
-            notify(
-              `Error guardando modificador en Firestore: ${err instanceof Error ? err.message : 'Sin permisos'}`,
-              'error'
-            );
-          });
-        }
-        setActiveSelection((prev) => ({ ...prev, [`cat_${newKey}`]: true }));
-        setCustomModName('');
-        setCustomModPrice('0');
-        setCustomModError('');
-        setCustomModScope({ mode: 'all', productKeys: [], categories: [] });
-        setShowCustomScopePicker(false);
-        notify(`Modificador "${cleanName}" agregado al catálogo y seleccionado.`, 'confirmed');
-        return;
-      }
-
-      const res = addCustomModifier(
-        cleanName,
-        safePesos,
-        normalizedScope.mode === 'specific' ? normalizedScope : undefined
-      );
-      if (res.error) {
-        setCustomModError(res.error);
-        return;
-      }
-      setActiveSelection((prev) => ({ ...prev, [res.id]: true }));
-      setCustomModName('');
-      setCustomModPrice('0');
-      setCustomModError('');
-      setCustomModScope({ mode: 'all', productKeys: [], categories: [] });
-      setShowCustomScopePicker(false);
-      notify(`Extra temporal "${cleanName}" agregado a esta sesión.`);
-    },
-    [
-      addCustomModifier,
-      authorizedEmails,
-      canPersistCatalogModifiers,
-      firebaseUser,
-      modifiers,
-      notify,
-      state.activeUser.name,
-      state.products,
-      workspaceOwnerUid,
-    ]
-  );
-
-  const handleSaveEditModifierOption = useCallback(
-    (
-      mod: ModifierOption,
-      rawName: string,
-      pricePesos: number,
-      activeSelection: Record<string, boolean>,
-      setActiveSelection: React.Dispatch<React.SetStateAction<Record<string, boolean>>>,
-      nextScope?: ModifierScope
-    ) => {
-      const cleanName = normalizeModifierName(rawName).slice(0, 60);
-      if (!cleanName) {
-        setCustomModError('El nombre del modificador no puede quedar vacío.');
-        return;
-      }
-      const normalizedScope = normalizeModifierScope(nextScope ?? mod.scope);
-      if (normalizedScope.mode === 'specific' && !isModifierScopeValid(normalizedScope)) {
-        setCustomModError('Selecciona al menos un producto o categoría específica.');
-        return;
-      }
-      const safePesos = Number.isFinite(pricePesos) ? Math.max(0, pricePesos) : 0;
-      const nextPriceCents = Math.round(safePesos * 100);
-
-      if (mod.source === 'custom') {
-        const res = updateCustomModifier(mod.id, cleanName, safePesos, normalizedScope);
-        if (!res.ok) {
-          setCustomModError(res.error || 'Nombre inválido.');
-          return;
-        }
-        setCart((prev) =>
-          prev.map((item) => {
-            const mods = item.modifiers || item.modificadores;
-            if (!mods) return item;
-            const changed = mods.some(
-              (m) => m.name.toLowerCase() === mod.name.toLowerCase()
-            );
-            if (!changed) return item;
-            return {
-              ...item,
-              modifiers: mods.map((m) =>
-                m.name.toLowerCase() === mod.name.toLowerCase()
-                  ? { name: cleanName, priceCents: nextPriceCents }
-                  : m
-              ),
-            };
-          })
-        );
-        setEditingModOptionId(null);
-        setCustomModError('');
-        notify(`Extra "${cleanName}" actualizado.`, 'info');
-        return;
-      }
-
-      if (!canPersistCatalogModifiers) {
-        notify('Solo un Administrador puede editar modificadores globales del catálogo.', 'error');
-        return;
-      }
-
-      const targetProd = state.products.find((p) => p.key === mod.key);
-      if (!targetProd) return;
-      const updatedProd: SoftProduct = {
-        ...targetProd,
-        name: cleanName,
-        sourcePrice: safePesos,
-        priceCents: nextPriceCents,
-        saleEnabled: true,
-      };
-      if (normalizedScope.mode === 'specific') {
-        updatedProd.modifierScope = normalizedScope;
-      } else {
-        delete updatedProd.modifierScope;
-      }
-      const scopeDesc = formatModifierScopeSummary(normalizedScope, state.products);
-      const auditEntry: AuditLogEntry = {
-        id: uid(),
-        at: new Date().toISOString(),
-        user: state.activeUser.name,
-        action: 'Modificador editado en Comandero',
-        detail: `Clave ${updatedProd.key}: ${mod.name} → ${cleanName} (${formatMoney(nextPriceCents)} · ${scopeDesc})`,
-      };
-      setState((prev) => ({
-        ...prev,
-        products: prev.products.map((p) => (p.key === updatedProd.key ? updatedProd : p)),
-        audit: [...prev.audit, auditEntry],
-      }));
-      if (activeSelection[mod.id]) {
-        setCart((prev) =>
-          prev.map((item) => {
-            const mods = item.modifiers || item.modificadores;
-            if (!mods) return item;
-            const changed = mods.some(
-              (m) => m.name.toLowerCase() === mod.name.toLowerCase()
-            );
-            if (!changed) return item;
-            return {
-              ...item,
-              modifiers: mods.map((m) =>
-                m.name.toLowerCase() === mod.name.toLowerCase()
-                  ? { name: cleanName, priceCents: nextPriceCents }
-                  : m
-              ),
-            };
-          })
-        );
-      }
-      if (firebaseUser) {
-        void fsSaveProduct(
-          updatedProd,
-          firebaseUser,
-          auditEntry,
-          authorizedEmails,
-          workspaceOwnerUid
-        ).catch((err) => {
-          notify(
-            `Error actualizando modificador en Firestore: ${err instanceof Error ? err.message : 'Sin permisos'}`,
-            'error'
-          );
-        });
-      }
-      setEditingModOptionId(null);
-      setCustomModError('');
-      if (activeSelection[mod.id]) {
-        setActiveSelection((prev) => ({ ...prev, [mod.id]: true }));
-      }
-      notify(`Modificador "${cleanName}" actualizado en catálogo y comandero.`, 'confirmed');
-    },
-    [
-      authorizedEmails,
-      canPersistCatalogModifiers,
-      firebaseUser,
-      notify,
-      setCart,
-      state.activeUser.name,
-      state.products,
-      updateCustomModifier,
-      workspaceOwnerUid,
-    ]
-  );
-
-  const handleDeleteModifierOption = useCallback(
-    (
-      mod: ModifierOption,
-      setActiveSelection: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
-    ) => {
-      setActiveSelection((prev) => {
-        if (!prev[mod.id]) return prev;
-        const next = { ...prev };
-        delete next[mod.id];
-        return next;
-      });
-
-      if (mod.source === 'custom') {
-        removeCustomModifier(mod.id);
-        setConfirmDeleteModId(null);
-        notify(`Extra temporal "${mod.name}" eliminado.`, 'info');
-        return;
-      }
-
-      if (!canPersistCatalogModifiers) {
-        notify('Solo un Administrador puede eliminar modificadores globales del catálogo.', 'error');
-        setConfirmDeleteModId(null);
-        return;
-      }
-
-      if (!mod.key) return;
-      const auditEntry: AuditLogEntry = {
-        id: uid(),
-        at: new Date().toISOString(),
-        user: state.activeUser.name,
-        action: 'Modificador eliminado en Comandero',
-        detail: `Clave ${mod.key}: ${mod.name} eliminado del catálogo`,
-      };
-      setState((prev) => ({
-        ...prev,
-        products: prev.products.filter((p) => p.key !== mod.key),
-        audit: [...prev.audit, auditEntry],
-      }));
-      if (firebaseUser) {
-        void fsDeleteProduct(mod.key, firebaseUser, auditEntry, authorizedEmails).catch((err) => {
-          notify(
-            `Error eliminando modificador en Firestore: ${err instanceof Error ? err.message : 'Sin permisos'}`,
-            'error'
-          );
-        });
-      }
-      setConfirmDeleteModId(null);
-      notify(`Modificador "${mod.name}" eliminado del catálogo.`, 'confirmed');
-    },
-    [
-      authorizedEmails,
-      canPersistCatalogModifiers,
-      firebaseUser,
-      notify,
-      removeCustomModifier,
-      state.activeUser.name,
-    ]
   );
 
   const handleClearActiveDraft = useCallback(() => {
@@ -2219,18 +1866,9 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     setModifierModalProduct(null);
     setSelectedModifiers({});
     setEditingCartItemIndex(null);
-    setModifierSearch('');
-    setEditingModOptionId(null);
-    setConfirmDeleteModId(null);
-    setCustomModError('');
-    setCustomModScope({ mode: 'all', productKeys: [], categories: [] });
-    setShowCustomScopePicker(false);
-    setShowAllCatalogModifiers(false);
+    setEditingItemModifiers({});
   }, []);
 
-  const showModifiersModal = Boolean(
-    modifierModalProduct || (editingCartItemIndex !== null && cart[editingCartItemIndex])
-  );
   const showForcedAdminPinModal = Boolean(
     employeeAuthenticated &&
       !isSessionLocked &&
@@ -2249,7 +1887,6 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
   useDialogA11y(Boolean(inventoryModal), () => setInventoryModal(null));
   useDialogA11y(showForcedAdminPinModal);
   useDialogA11y(isNavDrawerOpen, () => setIsNavDrawerOpen(false));
-  useDialogA11y(showModifiersModal, closeModifiersModal);
   useDialogA11y(manualItemModalOpen, () => setManualItemModalOpen(false));
 
   const secondaryInstanceBanner = posTabState.isSecondary ? (
@@ -2258,11 +1895,11 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       className="p-3.5 rounded-2xl bg-[#38270c]/95 border border-warning/70 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg text-left"
     >
       <div className="flex items-start sm:items-center gap-3 min-w-0">
-        <div className="w-9 h-9 rounded-xl bg-warning/20 text-[#ffe08a] flex items-center justify-center shrink-0">
+        <div className="w-9 h-9 rounded-xl bg-warning/20 text-accent-bright flex items-center justify-center shrink-0">
           <AlertTriangle className="w-4 h-4" />
         </div>
         <div className="min-w-0">
-          <div className="text-xs font-bold text-[#ffe08a]">
+          <div className="text-xs font-bold text-accent-bright">
             Otra pestaña del POS está activa en este navegador (Modo Solo Lectura)
           </div>
           <p className="text-[11px] text-label-primary/85 mt-0.5 leading-snug">
@@ -2273,7 +1910,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
       <button
         type="button"
         onClick={() => claimPosPrimaryControl()}
-        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-warning hover:bg-[#f2b859] text-label-inverse font-bold text-xs shrink-0 transition-colors"
+        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-warning hover:bg-warning text-label-inverse font-bold text-xs shrink-0 transition-colors"
       >
         Tomar control aquí
       </button>
@@ -2299,29 +1936,46 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
     );
   }
 
-  // Google Sign-In Gate for Production Multi-Device POS
+  // Google Sign-In Gate for Production Multi-Device POS (with secondary Name + PIN option)
   if (!firebaseUser && !e2eModeActive) {
+    const startGoogleSignIn = async () => {
+      setAuthLoading(true);
+      setAuthError(null);
+      try {
+        await signInWithGoogle();
+      } catch (err: unknown) {
+        if (err instanceof Error && err.message === 'AUTH_REDIRECT_STARTED') {
+          return;
+        }
+        setAuthError(formatGoogleAuthError(err));
+      } finally {
+        setAuthLoading(false);
+      }
+    };
+
     return (
-      <div className="min-h-dvh bg-surface-bg text-label-primary flex flex-col items-center justify-center gap-4 p-4 sm:p-6 pt-[calc(16px+env(safe-area-inset-top,0px))]">
+      <div className="min-h-dvh bg-surface-bg text-label-primary flex flex-col items-center justify-center gap-4 p-4 sm:p-6 pt-[calc(16px+env(safe-area-inset-top,0px))] pb-[calc(16px+env(safe-area-inset-bottom,0px))]">
         {secondaryInstanceBanner && (
           <div className="w-full max-w-3xl mx-auto">
             {secondaryInstanceBanner}
           </div>
         )}
-        <div className="max-w-md w-full ios-glass-modal border-accent/35 p-6 sm:p-8 space-y-6 text-center">
+        <GlassSurface variant="overlay" className="max-w-md w-full border-accent/35 p-6 sm:p-8 space-y-5 text-center">
           <BarbachuLogo className="w-24 h-auto mx-auto drop-shadow-[0_0_24px_rgba(200,168,75,0.25)]" />
           <div className="space-y-1.5">
-            <h1 className="font-serif font-bold text-3xl text-white tracking-[-0.02em]">BARBACHU POS</h1>
-            <p className="text-xs text-accent uppercase tracking-widest font-semibold">
+            <h1 className="font-serif font-bold text-3xl text-label-primary tracking-[-0.02em]">
+              Barbachu POS
+            </h1>
+            <p className="text-xs text-accent font-semibold">
               Punto de Venta Multi-Dispositivo en la Nube
             </p>
-            <p className="text-xs text-[rgba(240,230,211,0.68)] pt-1 leading-relaxed">
+            <p className="text-xs text-label-secondary pt-1 leading-relaxed">
               Inicia sesión con tu cuenta de Google autorizada para sincronizar comandas, KDS de cocina/barra, caja e inventario en tiempo real.
             </p>
           </div>
 
           {authError && (
-            <div className="p-3 rounded-2xl bg-danger/15 border border-danger/40 text-xs text-danger">
+            <div role="alert" className="p-3 rounded-inner bg-danger/15 border border-danger/40 text-xs text-danger">
               {authError}
             </div>
           )}
@@ -2329,21 +1983,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           <button
             type="button"
             disabled={authLoading}
-            onClick={async () => {
-              setAuthLoading(true);
-              setAuthError(null);
-              try {
-                await signInWithGoogle();
-              } catch (err: unknown) {
-                if (err instanceof Error && err.message === 'AUTH_REDIRECT_STARTED') {
-                  return;
-                }
-                setAuthError(formatGoogleAuthError(err));
-              } finally {
-                setAuthLoading(false);
-              }
-            }}
-            className="w-full min-h-[48px] py-3 px-5 rounded-2xl bg-white hover:bg-gray-100 active:scale-[0.98] text-[#1f1f1f] font-bold text-sm shadow-lg flex items-center justify-center gap-3 transition-[transform,background-color,opacity] duration-150 disabled:opacity-60"
+            onClick={() => void startGoogleSignIn()}
+            className="w-full min-h-[48px] py-3 px-5 rounded-inner bg-white hover:bg-gray-100 active:scale-[0.98] text-[#1f1f1f] font-bold text-sm shadow-lg flex items-center justify-center gap-3 transition-[transform,background-color,opacity] duration-150 disabled:opacity-60"
           >
             <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true">
               <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
@@ -2354,16 +1995,54 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             <span>{authLoading ? 'Conectando...' : 'Continuar con Google'}</span>
           </button>
 
+          {/* Discreet divider */}
+          <div className="flex items-center gap-3" aria-hidden="true">
+            <span className="flex-1 h-px bg-separator" />
+            <span className="text-xs font-medium text-label-tertiary">o</span>
+            <span className="flex-1 h-px bg-separator" />
+          </div>
+
+          <button
+            type="button"
+            aria-expanded={showNamePinOption}
+            onClick={() => setShowNamePinOption((prev) => !prev)}
+            className="w-full min-h-[44px] py-2.5 px-4 rounded-inner bg-surface-elevated-2/75 hover:bg-surface-elevated-2 active:scale-[0.98] border border-separator text-label-primary text-xs font-semibold transition-[transform,background-color] duration-150 inline-flex items-center justify-center gap-2"
+          >
+            <KeyRound className="w-4 h-4 text-accent-bright" />
+            <span>{showNamePinOption ? 'Ocultar acceso con Nombre y PIN' : 'Ingresar con Nombre y PIN'}</span>
+          </button>
+
+          {showNamePinOption && (
+            <NamePinSignInPanel
+              users={state.users}
+              permissions={state.permissions}
+              firebaseUser={firebaseUser}
+              isFirebaseAdmin={isFirebaseAdmin}
+              authorizedEmails={authorizedEmails}
+              isOnline={isOnline}
+              onAuthenticated={(verifiedUser) => {
+                setState((prev) => ({ ...prev, activeUser: verifiedUser }));
+                setEmployeeAuthenticated(true);
+                setIsSessionLocked(false);
+                setShowNamePinOption(false);
+              }}
+              onSyncUsers={(freshUsers) => {
+                setState((prev) => ({ ...prev, users: freshUsers }));
+              }}
+              onRequireGoogleAuth={() => void startGoogleSignIn()}
+            />
+          )}
+
           {onSwitchToMenu && (
             <button
               type="button"
               onClick={onSwitchToMenu}
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] active:scale-[0.98] border border-white/10 text-accent-bright text-xs font-bold transition-[transform,background-color] duration-150 inline-flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-inner bg-surface-elevated-2/50 hover:bg-surface-elevated-2 active:scale-[0.98] border border-separator text-accent-bright text-xs font-bold transition-[transform,background-color] duration-150 inline-flex items-center justify-center gap-2"
             >
               <BookOpen className="w-4 h-4" /> Ver Menú Digital Público (Clientes)
             </button>
           )}
-        </div>
+        </GlassSurface>
       </div>
     );
   }
@@ -2500,7 +2179,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               >
                 <UtensilsCrossed className="w-4 h-4 shrink-0" /> Mapa de Mesas
                 {totalOccupiedTables > 0 && (
-                  <span className="ml-auto px-2 py-0.5 rounded-full text-xs bg-[#d4af37] text-black font-bold tabular-nums">
+                  <span className="ml-auto px-2 py-0.5 rounded-full text-xs bg-accent text-black font-bold tabular-nums">
                     {totalOccupiedTables}
                   </span>
                 )}
@@ -2600,7 +2279,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           {onSwitchToMenu && (
             <button
               type="button"
-              className="w-full min-h-[44px] py-2 px-3 rounded-2xl border border-accent/35 bg-[#1a1b1f] text-accent-bright text-xs font-bold hover:bg-[#d4af37]/15 transition-colors flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] py-2 px-3 rounded-2xl border border-accent/35 bg-[#1a1b1f] text-accent-bright text-xs font-bold hover:bg-accent/15 transition-colors flex items-center justify-center gap-2"
               onClick={onSwitchToMenu}
             >
               <BookOpen className="w-4 h-4" /> Ver Menú de Clientes
@@ -2610,7 +2289,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             <button
               type="button"
               onClick={handleOpenUserSwitcher}
-              className="flex-1 min-h-[44px] flex items-center gap-2.5 px-2.5 py-1.5 bg-[#16191f] rounded-2xl border border-white/10 hover:border-accent/60 transition-colors text-left min-w-0"
+              className="flex-1 min-h-[44px] flex items-center gap-2.5 px-2.5 py-1.5 bg-surface-elevated rounded-2xl border border-white/10 hover:border-accent/60 transition-colors text-left min-w-0"
               title="Cambiar usuario con PIN"
             >
               <div className="w-8 h-8 rounded-full bg-success-surface text-accent-bright font-bold text-xs flex items-center justify-center border border-accent/40 shrink-0">
@@ -2618,7 +2297,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               </div>
               <div className="overflow-hidden min-w-0">
                 <div className="text-xs font-bold text-white truncate">{state.activeUser.name}</div>
-                <div className="text-xs text-[#9da5b4] uppercase">{state.activeUser.role} · Cambiar</div>
+                <div className="text-xs text-label-secondary uppercase">{state.activeUser.role} · Cambiar</div>
               </div>
             </button>
             <button
@@ -2626,13 +2305,13 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               onClick={handleLockSession}
               aria-label="Bloquear terminal"
               title="Bloquear sesión con PIN"
-              className="w-11 min-h-[44px] rounded-2xl bg-[#16191f] border border-white/10 hover:border-accent/60 text-accent-bright flex items-center justify-center transition-colors shrink-0"
+              className="w-11 min-h-[44px] rounded-2xl bg-surface-elevated border border-white/10 hover:border-accent/60 text-accent-bright flex items-center justify-center transition-colors shrink-0"
             >
               <Lock className="w-4 h-4" />
             </button>
           </div>
-          <div className="px-2.5 py-2 rounded-2xl bg-[#16191f] border border-white/10 flex items-center justify-between gap-2 text-xs">
-            <span className="text-[#9da5b4] truncate flex items-center gap-1.5" title={firebaseUser?.email || 'Modo E2E Local'}>
+          <div className="px-2.5 py-2 rounded-2xl bg-surface-elevated border border-white/10 flex items-center justify-between gap-2 text-xs">
+            <span className="text-label-secondary truncate flex items-center gap-1.5" title={firebaseUser?.email || 'Modo E2E Local'}>
               <Cloud className="w-3.5 h-3.5 text-success shrink-0" />
               <span className="truncate">{firebaseUser?.email || 'E2E Local'}</span>
             </span>
@@ -2692,7 +2371,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            <span className="hidden xl:inline-block text-xs font-mono tabular-nums text-[#9da5b4]">
+            <span className="hidden xl:inline-block text-xs font-mono tabular-nums text-label-secondary">
               <PosHeaderClock />
             </span>
             <button
@@ -2702,8 +2381,8 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               title="Alertas push del Service Worker para nuevos pedidos"
               className={`min-h-[40px] sm:min-h-[44px] min-w-[40px] px-2 sm:px-3 py-1.5 rounded-2xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                 isNotificationsActive
-                  ? 'bg-[#122822] hover:bg-success-surface border-success/40 text-success'
-                  : 'bg-[#1e222b]/90 hover:border-accent/60 border-white/10 text-accent-bright'
+                  ? 'bg-success-surface hover:bg-success-surface border-success/40 text-success'
+                  : 'bg-surface-elevated-2/90 hover:border-accent/60 border-white/10 text-accent-bright'
               }`}
             >
               <span className="inline-flex shrink-0">
@@ -2715,7 +2394,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               type="button"
               onClick={handleLockSession}
               aria-label="Bloquear pantalla"
-              className="min-h-[40px] sm:min-h-[44px] min-w-[40px] px-2 sm:px-3 py-1.5 rounded-2xl bg-[#1e222b]/90 border border-white/10 text-xs font-semibold text-accent-bright hover:border-accent/60 inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
+              className="min-h-[40px] sm:min-h-[44px] min-w-[40px] px-2 sm:px-3 py-1.5 rounded-2xl bg-surface-elevated-2/90 border border-white/10 text-xs font-semibold text-accent-bright hover:border-accent/60 inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
               title="Bloquear pantalla con PIN"
             >
               <Lock className="w-3.5 h-3.5 shrink-0" />
@@ -2724,7 +2403,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             <button
               type="button"
               onClick={handleOpenUserSwitcher}
-              className="min-h-[40px] sm:min-h-[44px] flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-2xl bg-[#1e222b]/90 border border-white/10 text-xs font-semibold text-white hover:border-accent/60 transition-colors shrink-0"
+              className="min-h-[40px] sm:min-h-[44px] flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-2xl bg-surface-elevated-2/90 border border-white/10 text-xs font-semibold text-white hover:border-accent/60 transition-colors shrink-0"
               title="Cambiar usuario activo con PIN"
             >
               <span className="w-6 h-6 rounded-full bg-success-surface text-accent-bright text-xs font-bold flex items-center justify-center shrink-0">
@@ -2792,7 +2471,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               {canViewFinancials && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums">
                   <div className="p-5 surface-card space-y-2 border-success/25">
-                    <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
+                    <div className="flex items-center justify-between text-xs font-bold text-label-secondary uppercase tracking-wider">
                       <span>Ventas Totales de Hoy</span>
                       <DollarSign className="w-4 h-4 text-success" />
                     </div>
@@ -2805,7 +2484,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   </div>
 
                   <div className="p-5 surface-card space-y-2 border-accent/25">
-                    <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
+                    <div className="flex items-center justify-between text-xs font-bold text-label-secondary uppercase tracking-wider">
                       <span>Comandas Registradas Hoy</span>
                       <Receipt className="w-4 h-4 text-accent" />
                     </div>
@@ -2818,7 +2497,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                   </div>
 
                   <div className="p-5 surface-card space-y-2 border-white/15">
-                    <div className="flex items-center justify-between text-xs font-bold text-[#9da5b4] uppercase tracking-wider">
+                    <div className="flex items-center justify-between text-xs font-bold text-label-secondary uppercase tracking-wider">
                       <span>Turno Actual de Caja</span>
                       <Clock className="w-4 h-4 text-accent-bright" />
                     </div>
@@ -2865,7 +2544,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     onClick={() => {
                       setView('inventory');
                     }}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-danger hover:bg-[#c93b3b] text-white text-xs font-bold transition-colors shadow-md whitespace-nowrap shrink-0"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-danger hover:bg-danger text-white text-xs font-bold transition-colors shadow-md whitespace-nowrap shrink-0"
                   >
                     Ver Insumos en Alerta →
                   </button>
@@ -3379,7 +3058,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                               key={p.key}
                               product={p}
                               qtyInCart={cartQtyMap.get(p.key) || 0}
-                              onAddProduct={handleAddProduct}
+                              onAddProduct={handleSmartAddProduct}
                               onDecrementByKey={handleDecrementProductByKey}
                               onOpenModifiers={handleOpenNewProductModifiers}
                             />
@@ -3647,7 +3326,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     type="button"
                     disabled={cart.length === 0 || isOrderMutating}
                     onClick={() => void handleSendOrder()}
-                    className="w-full min-h-[48px] py-3.5 rounded-2xl bg-success-surface hover:bg-[#28584c] active:scale-[0.98] text-white font-bold text-sm shadow-lg disabled:opacity-40 disabled:cursor-not-allowed transition-[transform,background-color,opacity] duration-150 border border-accent/45 flex items-center justify-center gap-2"
+                    className="w-full min-h-[48px] py-3.5 rounded-2xl bg-success-surface hover:bg-success-surface-2 active:scale-[0.98] text-white font-bold text-sm shadow-lg disabled:opacity-40 disabled:cursor-not-allowed transition-[transform,background-color,opacity] duration-150 border border-accent/45 flex items-center justify-center gap-2"
                   >
                     <Flame className="w-4 h-4 text-accent-bright" />
                     <span>
@@ -3957,7 +3636,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="flex-1 min-h-[44px] py-2.5 rounded-2xl bg-success-surface hover:bg-[#28584c] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                  className="flex-1 min-h-[44px] py-2.5 rounded-2xl bg-success-surface hover:bg-success-surface-2 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <Printer className="w-4 h-4" /> Imprimir Pre-cuenta
                 </button>
@@ -4244,7 +3923,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               <button
                 type="button"
                 onClick={handleConfirmMoveTable}
-                className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-success-surface hover:bg-[#28584c] border border-success/40 text-white transition-colors"
+                className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold bg-success-surface hover:bg-success-surface-2 border border-success/40 text-white transition-colors"
               >
                 Mover Ubicación
               </button>
@@ -4468,7 +4147,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
             className="w-full max-w-md ios-glass-modal border-accent/40 p-6 space-y-4 text-left"
           >
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-[#f2a93b]/15 border border-[#f2a93b]/40 flex items-center justify-center text-[#f2a93b] shrink-0">
+              <div className="w-11 h-11 rounded-2xl bg-warning/15 border border-warning/40 flex items-center justify-center text-warning shrink-0">
                 <Lock className="w-5 h-5" />
               </div>
               <div>
@@ -4611,22 +4290,23 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
               exit={{ x: '-100%' }}
               transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="w-80 max-w-[85vw] h-full bg-[#16191f]/95 backdrop-blur-2xl border-r border-accent/30 p-6 flex flex-col justify-between shadow-2xl overflow-y-auto"
+              data-glass-variant="nav"
+              className="glass-surface w-80 max-w-[85vw] h-full bg-surface-glass-deep backdrop-blur-2xl border-r border-accent/30 p-6 flex flex-col justify-between shadow-2xl overflow-y-auto"
             >
               <div className="space-y-6">
-                <div className="flex items-center justify-between pb-4 border-b border-white/10">
+                <div className="flex items-center justify-between pb-4 border-b border-separator">
                   <div className="flex items-center gap-3">
                     <BarbachuLogo className="w-8 h-auto" />
                     <div>
-                      <h3 id="nav-drawer-title" className="font-serif font-bold text-lg text-white">BARBACHU</h3>
-                      <p className="text-xs text-accent uppercase tracking-wider">Navegación POS</p>
+                      <h3 id="nav-drawer-title" className="font-serif font-bold text-lg text-label-primary">Barbachu</h3>
+                      <p className="text-xs text-accent font-medium">Navegación POS</p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setIsNavDrawerOpen(false)}
                     aria-label="Cerrar menú de navegación"
-                    className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white transition-colors"
+                    className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-surface-elevated-2/75 hover:bg-surface-elevated-2 flex items-center justify-center text-label-primary transition-colors"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -4677,14 +4357,14 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                         }}
                         className={`w-full min-h-[46px] px-4 rounded-2xl flex items-center gap-3 text-xs font-bold transition-colors ${
                           isActive
-                            ? 'bg-gradient-to-r from-[#d4af37] to-[#eed889] text-black shadow-lg'
+                            ? 'bg-gradient-to-r from-accent to-accent-bright text-black shadow-lg'
                             : 'bg-white/[0.03] hover:bg-white/[0.08] text-white'
                         }`}
                       >
                         <Icon className="w-4 h-4 shrink-0" />
                         <span>{item.label}</span>
                         {typeof item.badge === 'number' && item.badge > 0 && (
-                          <span className={`ml-auto px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${isActive ? 'bg-black text-white' : 'bg-[#d4af37] text-black'}`}>
+                          <span className={`ml-auto px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${isActive ? 'bg-black text-white' : 'bg-accent text-black'}`}>
                             {item.badge}
                           </span>
                         )}
@@ -4702,7 +4382,7 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
                     setIsNavDrawerOpen(false);
                     setIsDeviceModalOpen(true);
                   }}
-                  className="w-full min-h-[44px] px-4 rounded-2xl bg-success-surface hover:bg-[#28584c] border border-accent/40 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                  className="w-full min-h-[44px] px-4 rounded-2xl bg-success-surface hover:bg-success-surface-2 border border-accent/40 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors"
                 >
                   <Server className="w-4 h-4" /> Conexión de Dispositivos (Sync)
                 </button>
@@ -4785,13 +4465,13 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
         onSendTestAlert={sendTestPushAlert}
       />
 
-      {/* Unified Product / Cart Item Modifiers Modal */}
+      {/* Read-only Modifier Selection Sheet (editing/creating modifiers is Admin-only in AdminDashboard) */}
       {(() => {
         const isEditingItem = editingCartItemIndex !== null && Boolean(cart[editingCartItemIndex]);
         const activeProduct = modifierModalProduct;
-        if (!activeProduct && !isEditingItem) return null;
-
         const editingItem = isEditingItem && editingCartItemIndex !== null ? cart[editingCartItemIndex] : null;
+        if (!activeProduct && !editingItem) return null;
+
         const baseProd = editingItem ? state.products.find((p) => p.key === editingItem.key) : null;
         const targetProduct =
           activeProduct ||
@@ -4803,536 +4483,45 @@ export const PosView: React.FC<PosViewProps> = ({ onSwitchToMenu }) => {
           ? baseProd.priceCents
           : editingItem?.priceCents || 0;
         const activeSelection = activeProduct ? selectedModifiers : editingItemModifiers;
-        const setActiveSelection = activeProduct ? setSelectedModifiers : setEditingItemModifiers;
-        const extraCents = calculateModifierTotal(activeSelection);
-        const modalTitle = activeProduct
-          ? `Modificar: ${activeProduct.name}`
-          : `Modificar ítem: ${editingItem?.name || ''}`;
-        const applicableModifiers = filterModifiersForProduct(
+        const structuredGroups = resolveProductModifierGroups(targetProduct);
+        const applicableLegacyModifiers = filterModifiersForProduct(
           modifiers,
           targetProduct,
           activeSelection
         );
-        const hiddenByScopeCount = Math.max(0, modifiers.length - applicableModifiers.length);
-        const scopedModifiers = showAllCatalogModifiers ? modifiers : applicableModifiers;
-        const modQuery = modifierSearch.trim().toLowerCase();
-        const visibleModifiers = modQuery
-          ? scopedModifiers.filter((m) => m.name.toLowerCase().includes(modQuery))
-          : scopedModifiers;
-        const appliedCount = Object.values(activeSelection).filter(Boolean).length;
 
         return (
-          <div
-            onClick={closeModifiersModal}
-            className="fixed inset-0 z-50 ios-scrim flex items-center justify-center p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="modifiers-modal-title"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="ios-glass-modal w-full max-w-lg rounded-[28px] p-6 space-y-4 text-left max-h-[90dvh] overflow-y-auto"
-            >
-              <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
-                <div>
-                  <h3 id="modifiers-modal-title" className="font-serif font-bold text-xl text-white tracking-[-0.02em] text-balance">
-                    {modalTitle}
-                  </h3>
-                  <p className="text-xs text-[rgba(240,230,211,0.72)] mt-0.5 tabular-nums">
-                    Base: {formatMoney(basePrice)} · Extras ({appliedCount}): +{formatMoney(extraCents)} ·{' '}
-                    <strong className="text-accent-bright">
-                      Total{editingItem ? ' unitario' : ''}: {formatMoney(basePrice + extraCents)}
-                    </strong>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={closeModifiersModal}
-                  aria-label="Cerrar modal de modificadores"
-                  className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-[rgba(240,230,211,0.72)] hover:text-white transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Quick removable bar for currently applied modifiers */}
-              {appliedCount > 0 && (
-                <div className="p-2.5 rounded-2xl bg-success-surface/45 border border-accent/35 space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-bold text-accent-bright uppercase tracking-wider">
-                      Seleccionados ({appliedCount})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveSelection({})}
-                      className="text-danger hover:underline font-semibold"
-                    >
-                      Quitar todos
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {modifiers
-                      .filter((m) => activeSelection[m.id])
-                      .map((m) => (
-                        <span
-                          key={`sel-${m.id}`}
-                          className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full bg-accent text-label-inverse text-[11px] font-bold"
-                        >
-                          <span>
-                            {m.name} {m.priceCents > 0 ? `(+${formatMoney(m.priceCents)})` : ''}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setActiveSelection((prev) => ({ ...prev, [m.id]: false }))
-                            }
-                            aria-label={`Quitar ${m.name}`}
-                            className="w-6 h-6 rounded-full bg-black/15 hover:bg-black/30 flex items-center justify-center"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </span>
-                      ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <label htmlFor="pos-mod-search" className="block text-xs font-bold text-accent uppercase tracking-wider">
-                    Modificadores aplicables ({visibleModifiers.length})
-                  </label>
-                  <div className="flex items-center gap-2">
-                    {(hiddenByScopeCount > 0 || showAllCatalogModifiers) && (
-                      <button
-                        type="button"
-                        onClick={() => setShowAllCatalogModifiers((prev) => !prev)}
-                        className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-accent-bright"
-                      >
-                        <span>
-                          {showAllCatalogModifiers
-                            ? 'Solo aplicables'
-                            : `Ver todos (+${hiddenByScopeCount})`}
-                        </span>
-                      </button>
-                    )}
-                    <span className="text-[11px] text-[rgba(240,230,211,0.68)]">
-                      Sincronizado
-                    </span>
-                  </div>
-                </div>
-
-                {/* Search modifiers */}
-                <div className="relative">
-                  <input
-                    id="pos-mod-search"
-                    type="text"
-                    value={modifierSearch}
-                    onChange={(e) => setModifierSearch(e.target.value)}
-                    placeholder="Buscar modificador (ej. queso, salsa, término)..."
-                    className="w-full min-h-[38px] pl-9 pr-8 py-1.5 rounded-xl bg-surface-bg/70 border border-white/10 text-xs text-white placeholder-[rgba(240,230,211,0.48)] focus:outline-none focus:border-accent"
-                  />
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[rgba(240,230,211,0.62)]" />
-                  {modifierSearch && (
-                    <button
-                      type="button"
-                      onClick={() => setModifierSearch('')}
-                      aria-label="Limpiar búsqueda de modificadores"
-                      className="absolute right-2 top-1.5 w-6 h-6 rounded-lg flex items-center justify-center text-[rgba(240,230,211,0.68)] hover:text-white"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 gap-2 max-h-60 overflow-y-auto pr-1">
-                  {visibleModifiers.length === 0 ? (
-                    <div className="py-6 text-center text-xs text-[rgba(240,230,211,0.68)] space-y-2">
-                      <p>
-                        {modifierSearch
-                          ? `No hay modificadores que coincidan con "${modifierSearch}".`
-                          : 'No hay modificadores asignados a este producto.'}
-                      </p>
-                      {!modifierSearch && hiddenByScopeCount > 0 && !showAllCatalogModifiers && (
-                        <button
-                          type="button"
-                          onClick={() => setShowAllCatalogModifiers(true)}
-                          className="px-3 py-1 rounded-lg bg-white/[0.08] text-accent-bright font-semibold"
-                        >
-                          <span>Mostrar otros {hiddenByScopeCount} modificadores del catálogo</span>
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    visibleModifiers.map((mod) => {
-                      const isSelected = !!activeSelection[mod.id];
-                      const isRowEditing = editingModOptionId === mod.id;
-                      const isConfirmingDelete = confirmDeleteModId === mod.id;
-                      const canManageMod =
-                        mod.source === 'custom' || canPersistCatalogModifiers;
-                      const isSpecificScope = mod.scope?.mode === 'specific';
-                      const scopeLabel = isSpecificScope
-                        ? formatModifierScopeSummary(mod.scope, state.products)
-                        : 'Todos';
-
-                      if (isRowEditing) {
-                        return (
-                          <div
-                            key={mod.id}
-                            className="p-2.5 rounded-2xl bg-[#16191f] border border-accent space-y-2"
-                          >
-                            <div className="flex gap-2">
-                              <input
-                                type="text"
-                                value={editingModName}
-                                onChange={(e) => {
-                                  setEditingModName(e.target.value);
-                                  setCustomModError('');
-                                }}
-                                aria-label="Editar nombre del modificador"
-                                className="flex-1 min-w-0 min-h-[36px] px-2.5 py-1 rounded-xl bg-surface-bg border border-white/15 text-xs text-white focus:outline-none focus:border-accent"
-                              />
-                              <input
-                                type="number"
-                                min="0"
-                                step="0.5"
-                                value={editingModPrice}
-                                onChange={(e) => setEditingModPrice(e.target.value)}
-                                aria-label="Editar precio del modificador"
-                                className="w-20 min-h-[36px] px-2 py-1 rounded-xl bg-surface-bg border border-white/15 text-xs text-white font-mono text-right focus:outline-none focus:border-accent"
-                              />
-                            </div>
-                            <ModifierScopePicker
-                              scope={editingModScope}
-                              onChange={(nextScope) => {
-                                setEditingModScope(nextScope);
-                                setCustomModError('');
-                              }}
-                              products={state.products}
-                              compact
-                              currentProduct={targetProduct}
-                            />
-                            {customModError && (
-                              <p className="text-[11px] text-danger font-semibold">{customModError}</p>
-                            )}
-                            <div className="flex justify-end gap-1.5 text-[11px]">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingModOptionId(null);
-                                  setCustomModError('');
-                                }}
-                                className="px-3 py-1 rounded-lg bg-white/[0.06] text-white font-semibold"
-                              >
-                                Cancelar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleSaveEditModifierOption(
-                                    mod,
-                                    editingModName,
-                                    Number(editingModPrice) || 0,
-                                    activeSelection,
-                                    setActiveSelection,
-                                    editingModScope
-                                  )
-                                }
-                                className="px-3 py-1 rounded-lg bg-success text-label-inverse font-bold"
-                              >
-                                Guardar
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <div
-                          key={mod.id}
-                          className={`w-full min-h-[42px] px-3 py-1.5 rounded-2xl border text-xs flex items-center justify-between gap-2 transition-colors ${
-                            isSelected
-                              ? 'bg-accent/20 border-accent text-white'
-                              : 'bg-white/[0.04] border-white/10 text-[rgba(240,230,211,0.85)] hover:bg-white/[0.08]'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setActiveSelection((prev) => ({ ...prev, [mod.id]: !prev[mod.id] }))
-                            }
-                            className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left py-1"
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <span
-                                className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
-                                  isSelected
-                                    ? 'bg-accent border-accent text-label-inverse font-bold'
-                                    : 'border-white/30'
-                                }`}
-                              >
-                                {isSelected && <Check className="w-3 h-3" />}
-                              </span>
-                              <span className="font-semibold truncate">{mod.name}</span>
-                              <span
-                                className={`px-1.5 py-0.5 rounded-md text-caption font-bold uppercase shrink-0 ${
-                                  mod.source === 'catalog'
-                                    ? 'bg-white/10 text-accent-bright'
-                                    : 'bg-success/15 text-success'
-                                }`}
-                              >
-                                {mod.source === 'catalog' ? 'Catálogo' : 'Sesión'}
-                              </span>
-                              {isSpecificScope && (
-                                <span
-                                  title={scopeLabel}
-                                  className="px-1.5 py-0.5 rounded-md text-caption font-bold bg-accent/15 text-accent-bright border border-accent/30 truncate max-w-[110px]"
-                                >
-                                  {scopeLabel}
-                                </span>
-                              )}
-                            </span>
-                            <span className="font-mono text-accent-bright tabular-nums shrink-0">
-                              {mod.priceCents > 0 ? `+ ${formatMoney(mod.priceCents)}` : 'Incluido'}
-                            </span>
-                          </button>
-
-                          {canManageMod && (
-                            <div className="flex items-center gap-1 shrink-0 pl-1 border-l border-white/10">
-                              {isConfirmingDelete ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleDeleteModifierOption(mod, setActiveSelection)
-                                    }
-                                    className="px-2 py-1 rounded-lg bg-danger text-white text-caption font-bold"
-                                  >
-                                    Borrar
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteModId(null)}
-                                    className="px-1.5 py-1 rounded-lg bg-white/10 text-white text-caption"
-                                  >
-                                    No
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setConfirmDeleteModId(null);
-                                      setCustomModError('');
-                                      setEditingModOptionId(mod.id);
-                                      setEditingModName(mod.name);
-                                      setEditingModPrice(String(mod.priceCents / 100));
-                                      setEditingModScope(normalizeModifierScope(mod.scope));
-                                    }}
-                                    aria-label={`Editar modificador ${mod.name}`}
-                                    title="Editar modificador y productos aplicables"
-                                    className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-accent-bright flex items-center justify-center"
-                                  >
-                                    <Edit3 className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingModOptionId(null);
-                                      if (mod.source === 'custom') {
-                                        handleDeleteModifierOption(mod, setActiveSelection);
-                                      } else {
-                                        setConfirmDeleteModId(mod.id);
-                                      }
-                                    }}
-                                    aria-label={`Eliminar modificador ${mod.name}`}
-                                    title="Eliminar modificador"
-                                    className="w-7 h-7 rounded-lg bg-danger/15 hover:bg-danger/30 text-danger flex items-center justify-center"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-
-                {/* Define custom / catalog modifier inline */}
-                <div className="p-3 rounded-2xl bg-surface-bg/55 border border-white/10 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-[11px] flex-wrap">
-                    <span className="font-bold uppercase tracking-wider text-[rgba(240,230,211,0.7)]">
-                      {canPersistCatalogModifiers
-                        ? 'Agregar modificador al catálogo'
-                        : 'Definir extra temporal (sesión)'}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCustomModScope({ mode: 'all', productKeys: [], categories: [] });
-                          setShowCustomScopePicker(false);
-                          setCustomModError('');
-                        }}
-                        className={`px-2 py-0.5 rounded-md text-caption font-bold border ${
-                          customModScope.mode === 'all' && !showCustomScopePicker
-                            ? 'bg-accent text-label-inverse border-accent'
-                            : 'bg-white/[0.04] text-[rgba(240,230,211,0.75)] border-white/10'
-                        }`}
-                      >
-                        <span>Todos</span>
-                      </button>
-                      {targetProduct && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCustomModScope({
-                              mode: 'specific',
-                              productKeys: [targetProduct.key],
-                              categories: [],
-                            });
-                            setShowCustomScopePicker(false);
-                            setCustomModError('');
-                          }}
-                          className={`px-2 py-0.5 rounded-md text-caption font-bold border ${
-                            customModScope.mode === 'specific' &&
-                            !showCustomScopePicker &&
-                            customModScope.productKeys?.length === 1 &&
-                            customModScope.productKeys[0] === targetProduct.key &&
-                            (customModScope.categories?.length || 0) === 0
-                              ? 'bg-success text-label-inverse border-success'
-                              : 'bg-white/[0.04] text-[rgba(240,230,211,0.75)] border-white/10'
-                          }`}
-                        >
-                          <span>Solo este</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!showCustomScopePicker && customModScope.mode === 'all') {
-                            setCustomModScope({
-                              mode: 'specific',
-                              productKeys: targetProduct ? [targetProduct.key] : [],
-                              categories: [],
-                            });
-                          }
-                          setShowCustomScopePicker((prev) => !prev);
-                          setCustomModError('');
-                        }}
-                        className={`px-2 py-0.5 rounded-md text-caption font-bold border ${
-                          showCustomScopePicker ||
-                          (customModScope.mode === 'specific' &&
-                            !(
-                              targetProduct &&
-                              customModScope.productKeys?.length === 1 &&
-                              customModScope.productKeys[0] === targetProduct.key &&
-                              (customModScope.categories?.length || 0) === 0
-                            ))
-                            ? 'bg-accent/25 text-accent-bright border-accent/60'
-                            : 'bg-white/[0.04] text-[rgba(240,230,211,0.75)] border-white/10'
-                        }`}
-                      >
-                        <span>Varios...</span>
-                      </button>
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={customModName}
-                      onChange={(e) => {
-                        setCustomModName(e.target.value);
-                        setCustomModError('');
-                      }}
-                      placeholder="Ej. Extra aderezo"
-                      aria-label="Nombre del extra personalizado"
-                      className="flex-1 min-w-0 min-h-[38px] px-3 py-1.5 rounded-xl bg-surface-elevated border border-white/10 text-xs text-white focus:outline-none focus:border-accent"
-                    />
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={customModPrice}
-                      onChange={(e) => setCustomModPrice(e.target.value)}
-                      placeholder="$0"
-                      aria-label="Costo extra en pesos"
-                      className="w-20 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-surface-elevated border border-white/10 text-xs text-white font-mono text-right focus:outline-none focus:border-accent"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCreateModifierInComandero(
-                          customModName,
-                          Number(customModPrice) || 0,
-                          setActiveSelection,
-                          customModScope
-                        )
-                      }
-                      className="min-h-[38px] px-3 rounded-xl bg-success-surface hover:bg-[#28584c] text-success font-bold text-xs shrink-0"
-                    >
-                      + Crear
-                    </button>
-                  </div>
-                  {showCustomScopePicker && (
-                    <ModifierScopePicker
-                      scope={customModScope}
-                      onChange={(nextScope) => {
-                        setCustomModScope(nextScope);
-                        setCustomModError('');
-                      }}
-                      products={state.products}
-                      compact
-                      currentProduct={targetProduct}
-                    />
-                  )}
-                  {customModError && !editingModOptionId && (
-                    <p className="text-[11px] text-danger font-semibold">{customModError}</p>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={closeModifiersModal}
-                  className="flex-1 min-h-[44px] rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] text-white font-bold text-xs"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const modsArray = getModifiersArray(activeSelection);
-                    if (activeProduct) {
-                      handleAddProductWithModifiers(activeProduct, modsArray);
-                    } else if (editingItem && editingCartItemIndex !== null) {
-                      setCart((prev) => {
-                        const copy = [...prev];
-                        const updatedItem: OrderItem = {
-                          ...editingItem,
-                          priceCents: basePrice,
-                          modifiers: modsArray,
-                        };
-                        delete updatedItem.modificadores;
-                        copy[editingCartItemIndex] = updatedItem;
-                        return copy;
-                      });
-                      notify(`Modificadores actualizados para ${editingItem.name}`, 'info');
-                    }
-                    closeModifiersModal();
-                  }}
-                  className="flex-1 min-h-[44px] rounded-2xl bg-accent hover:bg-accent-bright text-label-inverse font-bold text-xs uppercase tracking-wider"
-                >
-                  {activeProduct ? 'Añadir con Modificadores' : 'Guardar Modificadores'}
-                </button>
-              </div>
-            </div>
-          </div>
+          <PosModifierSelectSheet
+            open
+            mode={activeProduct ? 'add' : 'edit'}
+            productName={targetProduct?.name || ''}
+            basePriceCents={basePrice}
+            structuredGroups={structuredGroups}
+            legacyModifiers={applicableLegacyModifiers}
+            initialLegacySelection={activeSelection}
+            initialNote={editingItem?.note || ''}
+            onClose={closeModifiersModal}
+            onConfirm={({ modifiers: chosenMods, note }) => {
+              if (activeProduct) {
+                handleAddProductWithModifiers(activeProduct, chosenMods, note);
+              } else if (editingItem && editingCartItemIndex !== null) {
+                setCart((prev) => {
+                  const copy = [...prev];
+                  const updatedItem: OrderItem = {
+                    ...editingItem,
+                    priceCents: basePrice,
+                    modifiers: chosenMods,
+                    note: note.trim().slice(0, 200),
+                  };
+                  delete updatedItem.modificadores;
+                  copy[editingCartItemIndex] = updatedItem;
+                  return copy;
+                });
+                notify(`Modificadores actualizados para ${editingItem.name}`, 'info');
+              }
+              closeModifiersModal();
+            }}
+          />
         );
       })()}
 

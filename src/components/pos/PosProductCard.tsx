@@ -39,7 +39,7 @@ export const PosProductCard: React.FC<PosProductCardProps> = React.memo(
             </span>
             {isSelected && (
               <span
-                className="text-xs font-mono font-bold text-[#25d366] tabular-nums shrink-0"
+                className="text-xs font-mono font-bold text-success tabular-nums shrink-0"
                 aria-label={`${qtyInCart} en comanda`}
               >
                 ×{qtyInCart}
@@ -55,7 +55,7 @@ export const PosProductCard: React.FC<PosProductCardProps> = React.memo(
                 type="button"
                 onClick={() => onDecrementByKey(p.key)}
                 aria-label={`Quitar uno de ${p.name}`}
-                className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl bg-danger/18 hover:bg-danger text-[#ff8484] hover:text-white border border-danger/25 font-bold flex items-center justify-center shrink-0 touch-manipulation active:scale-95 transition-[background-color,color,transform] duration-150"
+                className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl bg-danger/18 hover:bg-danger text-danger hover:text-white border border-danger/25 font-bold flex items-center justify-center shrink-0 touch-manipulation active:scale-95 transition-[background-color,color,transform] duration-150"
               >
                 <Minus className="w-4 h-4" />
               </button>
@@ -65,7 +65,7 @@ export const PosProductCard: React.FC<PosProductCardProps> = React.memo(
               disabled={!p.saleEnabled}
               onClick={() => onAddProduct(p)}
               aria-label={`Sumar uno de ${p.name}`}
-              className="flex-1 min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl bg-success-surface hover:bg-[#235449] disabled:opacity-40 text-[#48e582] border border-[#25d366]/25 font-bold flex items-center justify-center gap-1 text-xs touch-manipulation active:scale-95 transition-[background-color,transform] duration-150"
+              className="flex-1 min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl bg-success-surface hover:bg-success-surface-2 disabled:opacity-40 text-success border border-success/25 font-bold flex items-center justify-center gap-1 text-xs touch-manipulation active:scale-95 transition-[background-color,transform] duration-150"
             >
               <Plus className="w-4 h-4 shrink-0" />
               {!isSelected && p.saleEnabled && (

@@ -3,6 +3,7 @@ import { Delete, Lock, ShieldCheck, X } from 'lucide-react';
 import type { PosUser } from '../../types';
 import { sharedPinRateLimiter } from '../../utils/pinSecurity';
 import { useDialogA11y } from '../../hooks/useDialogA11y';
+import { GlassSurface } from '../ui';
 
 interface IosPinPadModalProps {
   open: boolean;
@@ -148,9 +149,9 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
       aria-modal="true"
       aria-labelledby="ios-pin-modal-title"
     >
-      <div className="w-full max-w-[368px] ios-glass-modal p-6 space-y-5 text-center">
+      <GlassSurface variant="overlay" className="w-full max-w-[368px] p-6 space-y-5 text-center">
         <div className="flex items-center justify-between">
-          <div className="w-10 h-10 rounded-full bg-[#c8a84b]/15 border border-[#c8a84b]/35 flex items-center justify-center text-[#e8d090]">
+          <div className="w-10 h-10 rounded-full bg-accent/15 border border-accent/35 flex items-center justify-center text-accent-bright">
             {users ? <ShieldCheck className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
           </div>
           {allowCancel && onCancel ? (
@@ -158,7 +159,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
               type="button"
               onClick={onCancel}
               aria-label={cancelLabel}
-              className="w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-[rgba(240,230,211,0.75)] hover:text-white transition-colors"
+              className="w-11 h-11 rounded-full bg-surface-elevated-2/75 hover:bg-surface-elevated-2 flex items-center justify-center text-label-secondary hover:text-label-primary transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -168,11 +169,11 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
         </div>
 
         <div className="space-y-1">
-          <h3 id="ios-pin-modal-title" className="font-serif font-bold text-xl text-white tracking-[-0.02em] text-balance">
+          <h3 id="ios-pin-modal-title" className="font-serif font-bold text-xl text-label-primary tracking-[-0.02em] text-balance">
             {title}
           </h3>
           {subtitle && (
-            <p className="text-xs text-[rgba(240,230,211,0.72)] leading-relaxed">{subtitle}</p>
+            <p className="text-xs text-label-secondary leading-relaxed">{subtitle}</p>
           )}
         </div>
 
@@ -180,7 +181,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
           <div className="text-left">
             <label
               htmlFor="ios-pin-operator-select"
-              className="block text-xs uppercase tracking-wider font-semibold text-[rgba(240,230,211,0.68)] mb-1.5 pl-1"
+              className="block text-xs font-semibold text-label-secondary mb-1.5 pl-1"
             >
               Operador
             </label>
@@ -196,7 +197,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
                   setErrorMsg(null);
                 }
               }}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0a0a0b]/75 border border-white/10 text-sm text-white font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8d090]/60 focus:border-[#c8a84b]"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-inner bg-surface-bg/75 border border-separator text-sm text-label-primary font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright/60 focus:border-accent"
             >
               {users.map((u) => (
                 <option key={u.id} value={u.id}>
@@ -217,25 +218,25 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
                   key={idx}
                   className={`w-3.5 h-3.5 rounded-full transition-[transform,background-color,border-color] duration-150 border ${
                     errorMsg || isLocked
-                      ? 'border-[#e05252] bg-[#e05252]/40 scale-105'
+                      ? 'border-danger bg-danger/40 scale-105'
                       : filled
-                      ? 'border-[#e8d090] bg-[#e8d090] scale-110 shadow-[0_0_12px_rgba(232,208,144,0.45)]'
-                      : 'border-white/30 bg-transparent'
+                      ? 'border-accent-bright bg-accent-bright scale-110 shadow-[0_0_12px_rgba(232,208,144,0.45)]'
+                      : 'border-separator-strong bg-transparent'
                   }`}
                 />
               );
             })}
           </div>
           {isLocked ? (
-            <p className="text-xs font-semibold text-[#e05252] min-h-[16px] tabular-nums">
+            <p className="text-xs font-semibold text-danger min-h-[16px] tabular-nums">
               Bloqueado temporalmente · Espera {lockRemainingSec}s
             </p>
           ) : verifying ? (
-            <p className="text-xs font-semibold text-[#e8d090] min-h-[16px]">Verificando con Firestore...</p>
+            <p className="text-xs font-semibold text-accent-bright min-h-[16px]">Verificando con Firestore...</p>
           ) : errorMsg ? (
-            <p className="text-xs font-semibold text-[#e05252] min-h-[16px]">{errorMsg}</p>
+            <p className="text-xs font-semibold text-danger min-h-[16px]">{errorMsg}</p>
           ) : (
-            <p className="text-xs text-[rgba(240,230,211,0.66)] min-h-[16px]">
+            <p className="text-xs text-label-tertiary min-h-[16px]">
               Ingresa tu código de 4 dígitos
             </p>
           )}
@@ -249,7 +250,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
               type="button"
               disabled={verifying || isLocked}
               onClick={() => void handleDigit(digit)}
-              className="w-16 h-16 rounded-full bg-white/[0.08] hover:bg-white/[0.15] active:scale-95 disabled:opacity-40 border border-white/10 text-2xl font-medium text-white tabular-nums flex items-center justify-center transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
+              className="w-16 h-16 rounded-full bg-surface-elevated-2/90 hover:bg-surface-elevated-2 active:scale-95 disabled:opacity-40 border border-separator text-2xl font-medium text-label-primary tabular-nums flex items-center justify-center transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
             >
               {digit}
             </button>
@@ -259,7 +260,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
             <button
               type="button"
               onClick={onCancel}
-              className="w-16 h-16 rounded-full text-xs font-semibold text-[rgba(240,230,211,0.75)] hover:text-white active:scale-95 flex items-center justify-center transition-[color,transform] duration-150"
+              className="w-16 h-16 rounded-full text-xs font-semibold text-label-secondary hover:text-label-primary active:scale-95 flex items-center justify-center transition-[color,transform] duration-150"
             >
               {cancelLabel}
             </button>
@@ -271,7 +272,7 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
             type="button"
             disabled={verifying || isLocked}
             onClick={() => void handleDigit('0')}
-            className="w-16 h-16 rounded-full bg-white/[0.08] hover:bg-white/[0.15] active:scale-95 disabled:opacity-40 border border-white/10 text-2xl font-medium text-white tabular-nums flex items-center justify-center transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
+            className="w-16 h-16 rounded-full bg-surface-elevated-2/90 hover:bg-surface-elevated-2 active:scale-95 disabled:opacity-40 border border-separator text-2xl font-medium text-label-primary tabular-nums flex items-center justify-center transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
           >
             0
           </button>
@@ -281,12 +282,12 @@ export const IosPinPadModal: React.FC<IosPinPadModalProps> = ({
             disabled={verifying || isLocked}
             onClick={handleBackspace}
             aria-label="Borrar dígito"
-            className="w-16 h-16 rounded-full text-[rgba(240,230,211,0.75)] hover:text-white active:scale-95 disabled:opacity-40 flex items-center justify-center transition-[color,transform] duration-150"
+            className="w-16 h-16 rounded-full text-label-secondary hover:text-label-primary active:scale-95 disabled:opacity-40 flex items-center justify-center transition-[color,transform] duration-150"
           >
             <Delete className="w-5 h-5" />
           </button>
         </div>
-      </div>
+      </GlassSurface>
     </div>
   );
 };
